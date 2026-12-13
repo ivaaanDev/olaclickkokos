@@ -1,0 +1,754 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Kokos Pizza · Haz tu pedido por WhatsApp</title>
+  <meta name="description" content="Ordena tus pizzas favoritas de Kokos Pizza desde tu celular. Elige entrega local o a domicilio con ubicación en mapa y envía tu pedido por WhatsApp en segundos." />
+  <meta name="theme-color" content="#18181B" />
+
+  <!-- Open Graph para vista previa bonita al compartir el link por WhatsApp -->
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="🍕 Kokos Pizza · Pide en línea por WhatsApp" />
+  <meta property="og:description" content="Pizzas de 8, 12, 16 y 24 rebanadas recién salidas del horno. Precio especial en local y Zona Centro. ¡Haz tu pedido desde tu celular!" />
+  <meta property="og:image" content="assets/hero-pizza.jpg" />
+
+  <link rel="icon" type="image/jpeg" href="assets/kokos-logo.jpg" />
+
+  <!-- Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <!-- Leaflet para mapa interactivo de ubicación y radio Zona Centro -->
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+    crossorigin=""
+  />
+
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- =====================================================================
+       PASO 1 OBLIGATORIO: SELECTOR DE DESTINO Y ZONA DE PRECIOS
+       ===================================================================== -->
+  <div id="destination-gate" class="gate-overlay" role="dialog" aria-modal="true" aria-labelledby="gate-title">
+    <div class="gate-shell">
+      <div class="gate-hero">
+        <img src="assets/hero-pizza.jpg" alt="Kokos Pizza" class="gate-hero-bg" />
+        <div class="gate-hero-overlay"></div>
+        <button id="gate-close-btn" class="gate-close-btn hidden" type="button" aria-label="Cerrar selector">✕</button>
+        <div class="gate-brand">
+          <img src="assets/kokos-logo.jpg" alt="Logo Kokos Pizza" class="gate-logo" />
+          <div>
+            <span class="gate-brand-pill">🔥 Pedidos por WhatsApp</span>
+            <h1 id="gate-brand-name" class="gate-brand-title">Kokos Pizza</h1>
+            <p id="gate-brand-slogan" class="gate-brand-sub">Recién salidas del horno hasta tu puerta</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="gate-body">
+        <div class="gate-heading">
+          <h2 id="gate-title">¿Para dónde va tu pedido?</h2>
+          <p>Primero dinos cómo lo recibirás para mostrarte el precio exacto de tu zona.</p>
+        </div>
+
+        <div class="mode-grid" role="radiogroup" aria-label="Modalidad de pedido">
+          <button type="button" class="mode-card" data-mode="envio">
+            <div class="mode-icon">🛵</div>
+            <div class="mode-content">
+              <div class="mode-top-row">
+                <strong>Envío a Domicilio</strong>
+                <span class="mode-badge mode-badge-neutral">Según tu zona</span>
+              </div>
+              <span class="mode-desc">Zona Centro con descuento · Otras zonas precio original</span>
+            </div>
+            <span class="mode-check" aria-hidden="true"></span>
+          </button>
+
+          <button type="button" class="mode-card" data-mode="recoger">
+            <div class="mode-icon">🛍️</div>
+            <div class="mode-content">
+              <div class="mode-top-row">
+                <strong>Recoger en Local</strong>
+                <span class="mode-badge mode-badge-discount">Precio con descuento</span>
+              </div>
+              <span class="mode-desc" id="mode-recoger-desc">Listo en 15–20 min · Ahorra hasta $40 por pizza</span>
+            </div>
+            <span class="mode-check" aria-hidden="true"></span>
+          </button>
+
+          <button type="button" class="mode-card" data-mode="local">
+            <div class="mode-icon">🍕</div>
+            <div class="mode-content">
+              <div class="mode-top-row">
+                <strong>Comer en Local</strong>
+                <span class="mode-badge mode-badge-discount">Precio con descuento</span>
+              </div>
+              <span class="mode-desc">Disfruta en mesa con precio especial local</span>
+            </div>
+            <span class="mode-check" aria-hidden="true"></span>
+          </button>
+        </div>
+
+        <!-- PANEL DE UBICACIÓN Y ZONA (solo cuando elige Envío a Domicilio) -->
+        <div id="delivery-zone-panel" class="delivery-panel hidden">
+          <div class="panel-section-title">
+            <span>📍 Ubica tu entrega</span>
+            <small>Detectamos si estás en Zona Centro (con descuento) o zona de precio original</small>
+          </div>
+
+          <button type="button" id="btn-detect-gps" class="btn-gps">
+            <span class="gps-pulse"></span>
+            <span id="btn-detect-gps-text">Detectar mi ubicación con GPS</span>
+          </button>
+
+          <div id="gps-feedback" class="gps-feedback hidden"></div>
+
+          <!-- Mapa interactivo Leaflet -->
+          <div class="map-card">
+            <div id="delivery-map" class="leaflet-map"></div>
+            <div class="map-legend">
+              <span><i class="dot dot-green"></i> Zona Centro (Con Descuento)</span>
+              <span><i class="dot dot-amber"></i> Fuera del círculo (Precio Original)</span>
+            </div>
+            <p class="map-tip">Toca el mapa o arrastra el pin rojo a tu casa exacta para el repartidor.</p>
+          </div>
+
+          <div class="zone-manual-box">
+            <label for="zone-select" class="field-label">O selecciona tu zona / colonia manualmente:</label>
+            <select id="zone-select" class="select-input"></select>
+          </div>
+        </div>
+
+        <!-- RESUMEN EN VIVO DE LA TARIFA DETECTADA -->
+        <div id="gate-tariff-preview" class="tariff-preview hidden">
+          <div id="tariff-banner" class="tariff-banner"></div>
+          <div class="tariff-mini-prices" id="tariff-mini-prices"></div>
+        </div>
+
+        <button type="button" id="btn-confirm-destination" class="btn-primary btn-lg btn-full" disabled>
+          Selecciona una opción para continuar
+        </button>
+
+        <div class="gate-footer-note">
+          <span id="gate-store-hours">Lunes a Domingo · 1:00 PM – 10:30 PM</span>
+          <button type="button" class="link-subtle" data-open-admin>⚙️ Admin</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- =====================================================================
+       APLICACIÓN PRINCIPAL (MENÚ, CARRITO Y NAVEGACIÓN)
+       ===================================================================== -->
+  <div id="app-shell" class="app-shell">
+    <!-- Barra superior fija con destino y tarifa activa -->
+    <header class="top-bar">
+      <div class="top-bar-inner">
+        <div class="top-brand-mini">
+          <img src="assets/kokos-logo.jpg" alt="Kokos Pizza" class="top-logo" />
+          <div class="top-dest-info">
+            <div class="top-dest-row">
+              <span id="header-mode-label" class="top-dest-title">Kokos Pizza</span>
+              <span id="header-tariff-pill" class="tariff-pill pill-discount">Con descuento</span>
+            </div>
+            <span id="header-zone-sub" class="top-dest-sub">Elige tu ubicación</span>
+          </div>
+        </div>
+        <button type="button" id="btn-change-destination" class="btn-change-dest">
+          Cambiar
+        </button>
+      </div>
+    </header>
+
+    <!-- Aviso para dueño si el WhatsApp aún no se ha configurado -->
+    <div id="whatsapp-setup-banner" class="setup-warning hidden">
+      <span>⚠️ Falta configurar tu número de WhatsApp real.</span>
+      <button type="button" class="setup-warning-btn" data-open-admin>Configurar ahora</button>
+    </div>
+
+    <!-- Hero de la tienda -->
+    <section class="store-hero">
+      <img src="assets/hero-pizza.jpg" alt="Kokos Pizza recién horneada" class="store-hero-img" />
+      <div class="store-hero-grad"></div>
+      <div class="store-hero-content">
+        <div class="hero-badges">
+          <span class="hero-chip" id="hero-eta-chip">⏱️ 15–20 min</span>
+          <span class="hero-chip" id="hero-hours-chip">🕐 1:00 PM – 10:30 PM</span>
+        </div>
+        <h1 id="hero-store-name">Kokos Pizza</h1>
+        <p id="hero-store-slogan">Recién salidas del horno hasta tu puerta</p>
+      </div>
+    </section>
+
+    <!-- Banner de tarifa aplicada -->
+    <section class="container">
+      <div id="active-tariff-strip" class="active-tariff-strip"></div>
+    </section>
+
+    <!-- Cuadro de precios por tamaño (8, 12, 16, 24 rebanadas) -->
+    <section class="container section-block">
+      <div class="section-header">
+        <div>
+          <h2>Tamaños y Precios</h2>
+          <p id="sizes-subtitle">Toca un tamaño para armar tu pizza al instante</p>
+        </div>
+      </div>
+      <div id="sizes-grid" class="sizes-grid"></div>
+    </section>
+
+    <!-- Buscador y pestañas de categorías -->
+    <div class="sticky-nav">
+      <div class="container">
+        <div class="search-box">
+          <span class="search-icon">🔍</span>
+          <input
+            type="search"
+            id="menu-search"
+            class="search-input"
+            placeholder="Buscar pizza, alitas, refresco..."
+            autocomplete="off"
+          />
+          <button type="button" id="clear-search-btn" class="search-clear hidden" aria-label="Limpiar búsqueda">✕</button>
+        </div>
+        <nav class="category-tabs" aria-label="Categorías del menú">
+          <button type="button" class="cat-tab active" data-category="pizzas">🍕 Pizzas</button>
+          <button type="button" class="cat-tab" data-category="complementos">🍗 Complementos</button>
+          <button type="button" class="cat-tab" data-category="bebidas">🥤 Bebidas</button>
+        </nav>
+      </div>
+    </div>
+
+    <!-- Listado del menú -->
+    <main class="container menu-main">
+      <section id="sec-pizzas" class="menu-section">
+        <div class="section-header">
+          <div>
+            <h3>Especialidades de Pizza</h3>
+            <p>Disponibles en 8, 12, 16 y 24 rebanadas · ¡Aceptamos Mitad y Mitad!</p>
+          </div>
+        </div>
+        <div id="pizzas-list" class="menu-list"></div>
+      </section>
+
+      <section id="sec-complementos" class="menu-section">
+        <div class="section-header">
+          <div>
+            <h3>Complementos y Entradas</h3>
+            <p>El acompañante perfecto para tu pizza</p>
+          </div>
+        </div>
+        <div id="complementos-list" class="menu-list"></div>
+      </section>
+
+      <section id="sec-bebidas" class="menu-section">
+        <div class="section-header">
+          <div>
+            <h3>Bebidas Frías</h3>
+            <p>Para compartir en familia o con amigos</p>
+          </div>
+        </div>
+        <div id="bebidas-list" class="menu-list"></div>
+      </section>
+
+      <div id="empty-search-state" class="empty-state hidden">
+        <div class="empty-emoji">🍕</div>
+        <strong>No encontramos ese producto</strong>
+        <p>Intenta buscar otro sabor o borra el filtro.</p>
+      </div>
+    </main>
+
+    <!-- Pie de página -->
+    <footer class="app-footer">
+      <div class="container footer-inner">
+        <div>
+          <strong id="footer-store-name">Kokos Pizza</strong>
+          <p id="footer-store-address">Zona Centro</p>
+        </div>
+        <div class="footer-actions">
+          <button type="button" class="footer-btn" id="btn-share-store">📤 Compartir link</button>
+          <button type="button" class="footer-btn" data-open-admin>⚙️ Panel Admin</button>
+        </div>
+      </div>
+    </footer>
+
+    <!-- Barra flotante de carrito -->
+    <div id="floating-cart-bar" class="floating-cart hidden">
+      <button type="button" id="btn-open-checkout" class="floating-cart-btn">
+        <span id="cart-count-badge" class="cart-badge">0</span>
+        <div class="floating-cart-mid">
+          <strong>Ver mi pedido</strong>
+          <small id="cart-savings-hint"></small>
+        </div>
+        <span id="cart-total-label" class="cart-total">$0</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- =====================================================================
+       MODAL: ARMAR PIZZA (TAMAÑO, MITAD Y MITAD, EXTRAS, NOTAS)
+       ===================================================================== -->
+  <div id="pizza-modal" class="sheet-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="pm-title">
+    <div class="sheet-backdrop" data-close-modal="pizza-modal"></div>
+    <div class="sheet-panel">
+      <div class="sheet-header">
+        <div class="sheet-header-info">
+          <span id="pm-emoji" class="pm-emoji">🍕</span>
+          <div>
+            <h3 id="pm-title">Pepperoni Clásica</h3>
+            <p id="pm-desc">Salsa de tomate, queso mozzarella y pepperoni.</p>
+          </div>
+        </div>
+        <button type="button" class="icon-close-btn" data-close-modal="pizza-modal" aria-label="Cerrar">✕</button>
+      </div>
+
+      <div class="sheet-body">
+        <!-- Paso 1: Tamaño -->
+        <div class="custom-group">
+          <div class="custom-group-head">
+            <h4>1. Elige el tamaño</h4>
+            <span class="req-badge">Obligatorio</span>
+          </div>
+          <div id="pm-sizes-options" class="pm-sizes-grid"></div>
+        </div>
+
+        <!-- Paso 2: Sabor principal + Mitad y Mitad -->
+        <div class="custom-group">
+          <div class="custom-group-head">
+            <h4>2. Elige sabor (Completa o Mitad y Mitad)</h4>
+            <span class="opt-badge">Sin costo extra</span>
+          </div>
+          <div class="form-row">
+            <label for="pm-primary-flavor" class="field-label">Sabor principal (1ª mitad):</label>
+            <select id="pm-primary-flavor" class="select-input"></select>
+          </div>
+          <div class="segmented-control">
+            <button type="button" class="seg-btn active" data-split="completa">Pizza Completa</button>
+            <button type="button" class="seg-btn" data-split="mitad">Mitad y Mitad (2 sabores)</button>
+          </div>
+          <div id="pm-second-flavor-wrap" class="second-flavor-wrap hidden">
+            <label for="pm-second-flavor" class="field-label">Elige el segundo sabor (2ª mitad):</label>
+            <select id="pm-second-flavor" class="select-input"></select>
+          </div>
+        </div>
+
+        <!-- Paso 3: Extras y Orillas -->
+        <div class="custom-group">
+          <div class="custom-group-head">
+            <h4>3. Orilla rellena y extras</h4>
+            <span class="opt-badge">Opcional</span>
+          </div>
+          <div id="pm-extras-list" class="extras-list"></div>
+        </div>
+
+        <!-- Paso 4: Notas -->
+        <div class="custom-group">
+          <div class="custom-group-head">
+            <h4>4. Instrucciones especiales</h4>
+            <span class="opt-badge">Opcional</span>
+          </div>
+          <textarea
+            id="pm-notes"
+            class="text-input textarea-input"
+            rows="2"
+            placeholder="Ej. Sin cebolla, bien dorada, salsa aparte..."
+          ></textarea>
+        </div>
+      </div>
+
+      <div class="sheet-footer">
+        <div class="qty-stepper">
+          <button type="button" id="pm-qty-minus" class="qty-btn" aria-label="Restar">−</button>
+          <span id="pm-qty-val" class="qty-val">1</span>
+          <button type="button" id="pm-qty-plus" class="qty-btn" aria-label="Sumar">+</button>
+        </div>
+        <button type="button" id="pm-add-btn" class="btn-primary btn-grow">
+          Agregar · $220
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =====================================================================
+       MODAL: CARRITO Y ENVÍO POR WHATSAPP
+       ===================================================================== -->
+  <div id="checkout-modal" class="sheet-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="co-title">
+    <div class="sheet-backdrop" data-close-modal="checkout-modal"></div>
+    <div class="sheet-panel sheet-panel-tall">
+      <div class="sheet-header">
+        <div>
+          <h3 id="co-title">Tu Pedido · Kokos Pizza</h3>
+          <p id="co-subtitle">Revisa tu orden y envíala por WhatsApp</p>
+        </div>
+        <button type="button" class="icon-close-btn" data-close-modal="checkout-modal" aria-label="Cerrar">✕</button>
+      </div>
+
+      <div class="sheet-body" id="checkout-form-view">
+        <!-- Resumen de destino y tarifa -->
+        <div class="co-dest-card">
+          <div class="co-dest-left">
+            <span id="co-dest-icon" class="co-dest-icon">🛵</span>
+            <div>
+              <strong id="co-dest-mode">Envío a Domicilio · Zona Centro</strong>
+              <span id="co-dest-tariff" class="co-dest-tariff">Tarifa con descuento aplicada</span>
+            </div>
+          </div>
+          <button type="button" id="co-change-dest-btn" class="btn-link-sm">Cambiar</button>
+        </div>
+
+        <!-- Productos en carrito -->
+        <div class="co-section">
+          <div class="co-section-head">
+            <h4>Productos</h4>
+            <button type="button" id="co-clear-cart-btn" class="btn-link-danger">Vaciar</button>
+          </div>
+          <div id="co-items-list" class="co-items-list"></div>
+        </div>
+
+        <!-- Dirección y GPS (solo cuando es Envío a Domicilio) -->
+        <div id="co-delivery-fields" class="co-section">
+          <h4>📍 Ubicación para el repartidor</h4>
+
+          <div id="co-gps-box" class="co-gps-box">
+            <div class="co-gps-info">
+              <strong id="co-gps-status">Sin pin GPS aún</strong>
+              <small id="co-gps-coords">Adjunta tu ubicación para que el repartidor llegue directo con Google Maps.</small>
+            </div>
+            <button type="button" id="co-btn-gps" class="btn-gps-mini">📍 Usar GPS</button>
+          </div>
+
+          <div class="form-row">
+            <label for="co-address" class="field-label">Calle y número *</label>
+            <input
+              type="text"
+              id="co-address"
+              class="text-input"
+              placeholder="Ej. Av. Juárez #145"
+              autocomplete="street-address"
+            />
+          </div>
+
+          <div class="form-row">
+            <label for="co-references" class="field-label">Colonia y referencias de tu casa *</label>
+            <input
+              type="text"
+              id="co-references"
+              class="text-input"
+              placeholder="Ej. Col. Centro, casa blanca de portón negro frente a la tienda"
+            />
+          </div>
+        </div>
+
+        <!-- Datos del cliente -->
+        <div class="co-section">
+          <h4>👤 Tus datos y pago</h4>
+
+          <div class="form-row">
+            <label for="co-name" class="field-label">Tu nombre *</label>
+            <input
+              type="text"
+              id="co-name"
+              class="text-input"
+              placeholder="Ej. Carlos Mendoza"
+              autocomplete="name"
+            />
+          </div>
+
+          <div class="form-row">
+            <label for="co-phone" class="field-label">Teléfono (opcional)</label>
+            <input
+              type="tel"
+              id="co-phone"
+              class="text-input"
+              placeholder="10 dígitos"
+              autocomplete="tel"
+            />
+          </div>
+
+          <div class="form-row">
+            <label class="field-label">¿Cómo vas a pagar?</label>
+            <div class="payment-grid" role="radiogroup">
+              <button type="button" class="pay-btn active" data-payment="Efectivo">💵 Efectivo</button>
+              <button type="button" class="pay-btn" data-payment="Transferencia">📲 Transferencia</button>
+              <button type="button" class="pay-btn" data-payment="Tarjeta">💳 Tarjeta</button>
+            </div>
+          </div>
+
+          <div id="co-cash-change-wrap" class="form-row">
+            <label for="co-cash-amount" class="field-label">¿Con cuánto pagas? (para llevar cambio)</label>
+            <input
+              type="number"
+              id="co-cash-amount"
+              class="text-input"
+              inputmode="numeric"
+              placeholder="Ej. 500 (déjalo vacío si es exacto)"
+            />
+          </div>
+
+          <div class="form-row">
+            <label for="co-order-notes" class="field-label">Nota adicional (opcional)</label>
+            <input
+              type="text"
+              id="co-order-notes"
+              class="text-input"
+              placeholder="Ej. Tocar el timbre, enviar servilletas y salsa..."
+            />
+          </div>
+        </div>
+
+        <!-- Desglose total -->
+        <div class="co-totals-card" id="co-totals-card"></div>
+
+        <div id="co-error-msg" class="form-error hidden"></div>
+      </div>
+
+      <!-- Pantalla de confirmación después de enviar a WhatsApp -->
+      <div class="sheet-body hidden" id="checkout-success-view">
+        <div class="success-box">
+          <div class="success-icon">✅</div>
+          <h3>¡Pedido listo para WhatsApp!</h3>
+          <p>Se abrió WhatsApp con el resumen completo de tu orden y tu ubicación. Solo presiona <strong>Enviar</strong> en el chat para confirmar con Kokos Pizza.</p>
+
+          <div class="ticket-preview-wrap">
+            <label class="field-label">Resumen enviado:</label>
+            <pre id="success-ticket-preview" class="ticket-preview"></pre>
+          </div>
+
+          <div class="success-actions">
+            <a id="btn-reopen-whatsapp" href="#" target="_blank" rel="noopener" class="btn-whatsapp btn-full">
+              Abrir WhatsApp de nuevo
+            </a>
+            <button type="button" id="btn-copy-ticket" class="btn-secondary btn-full">
+              📋 Copiar texto del pedido
+            </button>
+            <button type="button" id="btn-new-order" class="btn-ghost btn-full">
+              Hacer otro pedido
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <div class="sheet-footer sheet-footer-col" id="checkout-footer">
+        <button type="button" id="btn-send-whatsapp" class="btn-whatsapp btn-lg btn-full">
+          <span>💬 Enviar pedido por WhatsApp</span>
+          <strong id="btn-wa-total">$0</strong>
+        </button>
+        <button type="button" id="btn-copy-order-direct" class="btn-ghost-sm">
+          📋 Copiar resumen sin abrir WhatsApp
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =====================================================================
+       MODAL: PANEL DE ADMINISTRACIÓN DE KOKOS PIZZA (DUEÑO)
+       ===================================================================== -->
+  <div id="admin-modal" class="sheet-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="admin-title">
+    <div class="sheet-backdrop" data-close-modal="admin-modal"></div>
+    <div class="sheet-panel sheet-panel-wide">
+      <div class="sheet-header">
+        <div>
+          <h3 id="admin-title">⚙️ Panel Admin · Kokos Pizza</h3>
+          <p>Edita precios, menú, zonas de descuento y tu WhatsApp</p>
+        </div>
+        <button type="button" class="icon-close-btn" data-close-modal="admin-modal" aria-label="Cerrar">✕</button>
+      </div>
+
+      <!-- Pantalla de PIN -->
+      <div id="admin-lock-screen" class="sheet-body">
+        <div class="pin-card">
+          <div class="pin-emoji">🔐</div>
+          <h4>Acceso para el dueño</h4>
+          <p>Ingresa tu PIN de administrador para modificar precios, menú y zonas. (PIN inicial: <code>1234</code>)</p>
+          <input
+            type="password"
+            id="admin-pin-input"
+            class="text-input pin-input"
+            inputmode="numeric"
+            maxlength="8"
+            placeholder="••••"
+          />
+          <div id="admin-pin-error" class="form-error hidden">PIN incorrecto. Intenta de nuevo.</div>
+          <button type="button" id="btn-admin-unlock" class="btn-primary btn-full">Entrar al Panel</button>
+        </div>
+      </div>
+
+      <!-- Contenido del Panel Admin -->
+      <div id="admin-content" class="admin-content hidden">
+        <div class="admin-tabs">
+          <button type="button" class="admin-tab active" data-admin-tab="negocio">🏪 Negocio y Mapa</button>
+          <button type="button" class="admin-tab" data-admin-tab="tamanos">📏 Precios Pizza</button>
+          <button type="button" class="admin-tab" data-admin-tab="zonas">📍 Zonas</button>
+          <button type="button" class="admin-tab" data-admin-tab="menu">🍕 Menú</button>
+          <button type="button" class="admin-tab" data-admin-tab="publicar">🚀 Publicar</button>
+        </div>
+
+        <div class="sheet-body admin-scroll">
+          <!-- TAB 1: NEGOCIO Y MAPA -->
+          <div id="admin-tab-negocio" class="admin-pane">
+            <div class="admin-grid-2">
+              <div class="form-row">
+                <label class="field-label">Nombre del negocio</label>
+                <input type="text" id="adm-nombre" class="text-input" />
+              </div>
+              <div class="form-row">
+                <label class="field-label">WhatsApp (código país + número, sin +)</label>
+                <input type="tel" id="adm-whatsapp" class="text-input" placeholder="Ej. 5215512345678" />
+              </div>
+            </div>
+
+            <div class="form-row">
+              <label class="field-label">Slogan</label>
+              <input type="text" id="adm-slogan" class="text-input" />
+            </div>
+
+            <div class="admin-grid-2">
+              <div class="form-row">
+                <label class="field-label">Dirección del local</label>
+                <input type="text" id="adm-direccion" class="text-input" />
+              </div>
+              <div class="form-row">
+                <label class="field-label">Horario</label>
+                <input type="text" id="adm-horario" class="text-input" />
+              </div>
+            </div>
+
+            <div class="admin-grid-3">
+              <div class="form-row">
+                <label class="field-label">Tiempo local</label>
+                <input type="text" id="adm-tiempo-local" class="text-input" />
+              </div>
+              <div class="form-row">
+                <label class="field-label">Tiempo envío</label>
+                <input type="text" id="adm-tiempo-envio" class="text-input" />
+              </div>
+              <div class="form-row">
+                <label class="field-label">PIN Admin</label>
+                <input type="text" id="adm-pin" class="text-input" />
+              </div>
+            </div>
+
+            <div class="admin-grid-2">
+              <div class="form-row">
+                <label class="field-label">Radio Zona Centro con descuento (km)</label>
+                <input type="number" step="0.1" min="0.2" id="adm-radio-centro" class="text-input" />
+              </div>
+              <div class="form-row">
+                <label class="field-label">Radio máx. de reparto sugerido (km)</label>
+                <input type="number" step="0.5" min="1" id="adm-radio-max" class="text-input" />
+              </div>
+            </div>
+
+            <div class="admin-map-block">
+              <div class="admin-map-head">
+                <strong>📍 Ubicación exacta de Kokos Pizza</strong>
+                <button type="button" id="adm-btn-my-loc" class="btn-gps-mini">Usar mi GPS aquí</button>
+              </div>
+              <p class="help-text">Toca el mapa para mover tu local. El círculo verde muestra hasta dónde aplica automáticamente el precio con descuento de Zona Centro.</p>
+              <div id="admin-store-map" class="leaflet-map leaflet-map-sm"></div>
+              <div class="admin-grid-2 mt-sm">
+                <div class="form-row">
+                  <label class="field-label">Latitud</label>
+                  <input type="number" step="0.000001" id="adm-lat" class="text-input" />
+                </div>
+                <div class="form-row">
+                  <label class="field-label">Longitud</label>
+                  <input type="number" step="0.000001" id="adm-lng" class="text-input" />
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- TAB 2: TAMAÑOS Y PRECIOS DUALES -->
+          <div id="admin-tab-tamanos" class="admin-pane hidden">
+            <p class="help-text">
+              Define los 2 precios para cada tamaño de pizza: <strong>Precio Zona Centro / Local</strong> (con descuento) y <strong>Precio Original</strong> (otras zonas sin descuento).
+            </p>
+            <div id="adm-sizes-list" class="adm-cards-list"></div>
+            <button type="button" id="adm-add-size-btn" class="btn-secondary btn-full mt-sm">+ Agregar nuevo tamaño</button>
+          </div>
+
+          <!-- TAB 3: ZONAS DE ENTREGA -->
+          <div id="admin-tab-zonas" class="admin-pane hidden">
+            <p class="help-text">
+              Configura tus zonas o colonias manuales y elige si cada una lleva <strong>Precio con Descuento</strong> o <strong>Precio Original sin descuento</strong>.
+            </p>
+            <div id="adm-zones-list" class="adm-cards-list"></div>
+            <button type="button" id="adm-add-zone-btn" class="btn-secondary btn-full mt-sm">+ Agregar nueva zona / colonia</button>
+          </div>
+
+          <!-- TAB 4: MENÚ (ESPECIALIDADES, EXTRAS, COMPLEMENTOS) -->
+          <div id="admin-tab-menu" class="admin-pane hidden">
+            <div class="adm-subhead">
+              <h4>🍕 Especialidades de Pizza</h4>
+              <button type="button" id="adm-add-flavor-btn" class="btn-link-sm">+ Agregar sabor</button>
+            </div>
+            <div id="adm-flavors-list" class="adm-cards-list"></div>
+
+            <div class="adm-subhead mt-md">
+              <h4>🧀 Extras y Orillas</h4>
+              <button type="button" id="adm-add-extra-btn" class="btn-link-sm">+ Agregar extra</button>
+            </div>
+            <div id="adm-extras-list" class="adm-cards-list"></div>
+
+            <div class="adm-subhead mt-md">
+              <h4>🍗 Complementos y Bebidas</h4>
+              <button type="button" id="adm-add-side-btn" class="btn-link-sm">+ Agregar producto</button>
+            </div>
+            <div id="adm-sides-list" class="adm-cards-list"></div>
+          </div>
+
+          <!-- TAB 5: PUBLICAR Y COMPARTIR -->
+          <div id="admin-tab-publicar" class="admin-pane hidden">
+            <div class="publish-card">
+              <h4>1. Guardar cambios para todos tus clientes</h4>
+              <p>Los cambios que haces aquí se ven al instante en tu celular. Para que <strong>todos los clientes</strong> que abran tu link vean tus nuevos precios, zonas o WhatsApp, descarga el archivo <code>config.js</code> y reemplázalo en tu sitio (Netlify, Vercel o GitHub Pages).</p>
+              <div class="publish-actions">
+                <button type="button" id="adm-download-config" class="btn-primary btn-full">⬇️ Descargar config.js actualizado</button>
+                <button type="button" id="adm-copy-config" class="btn-secondary btn-full">📋 Copiar código de config.js</button>
+              </div>
+            </div>
+
+            <div class="publish-card mt-md">
+              <h4>2. Mandar link de Kokos Pizza por WhatsApp</h4>
+              <p>Copia o comparte este mensaje listo para tus clientes o estados de WhatsApp:</p>
+              <textarea id="adm-share-preview" class="text-input textarea-input" rows="4" readonly></textarea>
+              <div class="publish-actions mt-sm">
+                <button type="button" id="adm-share-wa" class="btn-whatsapp btn-full">💬 Enviar link por WhatsApp</button>
+                <button type="button" id="adm-copy-share" class="btn-secondary btn-full">📋 Copiar mensaje con link</button>
+              </div>
+            </div>
+
+            <div class="publish-card publish-danger mt-md">
+              <h4>Restaurar configuración de fábrica</h4>
+              <p>Borra los cambios guardados localmente en este navegador y vuelve a cargar <code>config.js</code>.</p>
+              <button type="button" id="adm-reset-config" class="btn-danger-outline btn-full">Restaurar valores de config.js</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="sheet-footer">
+          <button type="button" id="adm-save-all" class="btn-primary btn-full">💾 Guardar cambios y aplicar ahora</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast de notificaciones -->
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <!-- Scripts -->
+  <script
+    src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+    integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+    crossorigin=""
+  ></script>
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+  <script src="admin.js"></script>
+</body>
+</html>
