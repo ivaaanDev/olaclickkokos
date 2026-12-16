@@ -4,14 +4,13 @@
  * ============================================================
  * Permite editar negocio, WhatsApp, ubicación exacta del local en mapa,
  * radio de Zona Centro, precios duales por tamaño, zonas y menú,
- * y descargar el archivo config.js actualizado para publicar.
+ * y publicar cambios compartidos mediante Supabase.
  */
 
 (function () {
   "use strict";
 
   let draft = null;
-  let unlocked = false;
   let adminMap = null;
   let adminMarker = null;
   let adminCircle = null;
@@ -24,36 +23,51 @@
       .replace(/>/g, "&gt;");
   }
 
-  function openAdminModal() {
+  async function openAdminModal() {
     draft = window.KokosApp.getConfig();
     const modal = document.getElementById("admin-modal");
     modal.classList.remove("hidden");
     document.body.style.overflow = "hidden";
+    document.getElementById("admin-lock-screen").classList.remove("hidden");
+    document.getElementById("admin-content").classList.add("hidden");
+    document.getElementById("admin-pin-error").classList.add("hidden");
+    try {
+      const session = await window.KokosSupabase.getSession();
+      if (session) {
+        const admins = await window.KokosSupabase.request(
+          `admin_users?user_id=eq.${encodeURIComponent(session.user.id)}&select=user_id&limit=1`
+        );
+        if (admins.length) {
+          showAdminWorkspace();
+          return;
+        }
+      }
+    } catch (error) {
+      showLoginError(error.message);
+    }
+    setTimeout(() => document.getElementById("admin-email").focus(), 80);
+  }
 
-    if (unlocked) {
+  async function tryUnlock() {
+    const email = document.getElementById("admin-email").value.trim();
+    const password = document.getElementById("admin-password").value;
+    const errorEl = document.getElementById("admin-pin-error");
+    errorEl.classList.add("hidden");
+    try {
+      await window.KokosSupabase.signIn(email, password);
       showAdminWorkspace();
-    } else {
-      document.getElementById("admin-lock-screen").classList.remove("hidden");
-      document.getElementById("admin-content").classList.add("hidden");
-      document.getElementById("admin-pin-error").classList.add("hidden");
-      const pinInput = document.getElementById("admin-pin-input");
-      pinInput.value = "";
-      setTimeout(() => pinInput.focus(), 80);
+    } catch (error) {
+      showLoginError(error.message);
     }
   }
 
-  function tryUnlock() {
-    const input = document.getElementById("admin-pin-input").value.trim();
-    const expected = String(draft.negocio.pinAdmin || "1234").trim();
-    if (input === expected) {
-      unlocked = true;
-      showAdminWorkspace();
-    } else {
-      document.getElementById("admin-pin-error").classList.remove("hidden");
-    }
+  function showLoginError(message) {
+    const errorEl = document.getElementById("admin-pin-error");
+    errorEl.textContent = message;
+    errorEl.classList.remove("hidden");
   }
 
-  function showAdminWorkspace() {
+  async function showAdminWorkspace() {
     document.getElementById("admin-lock-screen").classList.add("hidden");
     document.getElementById("admin-content").classList.remove("hidden");
     populateBusinessForm();
@@ -61,6 +75,7 @@
     renderZonesEditor();
     renderMenuEditors();
     updateSharePreview();
+    await renderOrders();
     setTimeout(() => initOrUpdateAdminMap(), 140);
   }
 
@@ -92,7 +107,6 @@
     document.getElementById("adm-horario").value = n.horario || "";
     document.getElementById("adm-tiempo-local").value = n.tiempoLocal || "";
     document.getElementById("adm-tiempo-envio").value = n.tiempoEnvio || "";
-    document.getElementById("adm-pin").value = n.pinAdmin || "1234";
     document.getElementById("adm-radio-centro").value = n.radioZonaCentroKm ?? 2.5;
     document.getElementById("adm-radio-max").value = n.radioMaximoEnvioKm ?? 12;
     document.getElementById("adm-lat").value = n.ubicacionLocal?.lat ?? 19.432608;
@@ -108,7 +122,6 @@
     n.horario = document.getElementById("adm-horario").value.trim();
     n.tiempoLocal = document.getElementById("adm-tiempo-local").value.trim() || "15–20 min";
     n.tiempoEnvio = document.getElementById("adm-tiempo-envio").value.trim() || "30–45 min";
-    n.pinAdmin = document.getElementById("adm-pin").value.trim() || "1234";
     n.radioZonaCentroKm = Math.max(0.2, parseFloat(document.getElementById("adm-radio-centro").value) || 2.5);
     n.radioMaximoEnvioKm = Math.max(1, parseFloat(document.getElementById("adm-radio-max").value) || 12);
     n.ubicacionLocal = {
@@ -432,6 +445,11 @@
               <input type="number" class="text-input" data-cf="precioOriginal" value="${Number(s.precioOriginal) || 0}" />
             </div>
           </div>
+          <div class="form-row">
+            <label class="field-label">Opciones por producto (JSON)</label>
+            <textarea class="text-input textarea-input" rows="4" data-cf="gruposOpciones" placeholder='[{"id":"salsa","nombre":"Salsa","requerido":true,"opciones":[{"id":"bbq","nombre":"BBQ","precioDelta":0}]}]'>${escapeAttr(JSON.stringify(s.gruposOpciones || [], null, 2))}</textarea>
+            <small class="help-text">Cada grupo define id, nombre, requerido y opciones con id, nombre y precioDelta.</small>
+          </div>
         </div>
       `
       )
@@ -475,6 +493,30 @@
       s.descripcion = card.querySelector('[data-cf="descripcion"]').value.trim();
       s.precioDescuento = Number(card.querySelector('[data-cf="precioDescuento"]').value) || 0;
       s.precioOriginal = Number(card.querySelector('[data-cf="precioOriginal"]').value) || 0;
+      try {
+        const groups = JSON.parse(card.querySelector('[data-cf="gruposOpciones"]').value || "[]");
+        if (!Array.isArray(groups)) throw new Error("debe ser una lista");
+        s.gruposOpciones = groups.map((group) => {
+          if (!group.id || !group.nombre || !Array.isArray(group.opciones)) {
+            throw new Error("cada grupo requiere id, nombre y opciones");
+          }
+          return {
+            id: String(group.id),
+            nombre: String(group.nombre),
+            requerido: Boolean(group.requerido),
+            opciones: group.opciones.map((option) => {
+              if (!option.id || !option.nombre) throw new Error("cada opción requiere id y nombre");
+              return {
+                id: String(option.id),
+                nombre: String(option.nombre),
+                precioDelta: Number(option.precioDelta) || 0
+              };
+            })
+          };
+        });
+      } catch (error) {
+        throw new Error(`Opciones de ${s.nombre}: ${error.message}`);
+      }
     });
   }
 
@@ -488,15 +530,52 @@
     collectMenuEditors();
   }
 
-  function buildConfigJsSource() {
-    collectAllDraft();
-    return (
-      `/**\n` +
-      ` * CONFIGURACIÓN ACTUALIZADA DE ${draft.negocio.nombre.toUpperCase()}\n` +
-      ` * Generada desde el Panel Admin el ${new Date().toLocaleString("es-MX")}\n` +
-      ` */\n\n` +
-      `window.KOKOS_DEFAULT_CONFIG = ${JSON.stringify(draft, null, 2)};\n`
-    );
+  let ordersCache = [];
+
+  async function renderOrders(reload = true) {
+    const wrap = document.getElementById("adm-orders-list");
+    if (!wrap) return;
+    if (reload) {
+      wrap.textContent = "Cargando pedidos…";
+      try {
+        ordersCache = await window.KokosSupabase.request(
+          "orders?select=id,folio,created_at,order_mode,zone_name,details,total,payment_method&order=created_at.desc&limit=100"
+        );
+      } catch (error) {
+        wrap.innerHTML = `<p class="form-error">${escapeAttr(error.message)}</p>`;
+        return;
+      }
+    }
+
+    const query = document.getElementById("adm-order-search").value.trim().toLowerCase();
+    const rows = ordersCache.filter((order) => {
+      const details = order.details || {};
+      return !query || [order.folio, details.customerName, details.phone]
+        .some((value) => String(value || "").toLowerCase().includes(query));
+    });
+    if (!rows.length) {
+      wrap.innerHTML = `<p class="help-text">${query ? "No se encontraron pedidos con esa búsqueda." : "Aún no hay pedidos guardados."}</p>`;
+      return;
+    }
+    wrap.innerHTML = rows.map((order) => {
+      const details = order.details || {};
+      const created = new Date(order.created_at).toLocaleString("es-MX");
+      const contact = [details.customerName, details.phone].filter(Boolean).join(" · ");
+      const delivery = [details.address, details.references].filter(Boolean).join(" · ");
+      const items = (details.itemSnapshots || []).map((item) => {
+        const variants = (item.variants || []).map((variant) => `${variant.group}: ${variant.option}`).join(", ");
+        const options = [item.flavor, item.secondFlavor, ...(item.extras || []), variants].filter(Boolean).join(" · ");
+        return `${item.quantity}× ${item.name || `Pizza ${item.size}`}${options ? ` (${options})` : ""}`;
+      });
+      return `
+        <article class="adm-item-card">
+          <div class="adm-item-top"><strong>🧾 ${escapeAttr(order.folio)} · ${escapeAttr(created)}</strong><strong>${escapeAttr(`$${Number(order.total).toFixed(2)}`)}</strong></div>
+          <div>${escapeAttr(contact || "Cliente sin teléfono")} · ${escapeAttr(order.order_mode)}${order.zone_name ? ` · ${escapeAttr(order.zone_name)}` : ""}</div>
+          ${items.length ? `<div class="help-text">${items.map(escapeAttr).join("<br>")}</div>` : ""}
+          ${delivery ? `<div class="help-text">${escapeAttr(delivery)}</div>` : ""}
+          <div class="help-text">Pago: ${escapeAttr(order.payment_method || "Sin indicar")}</div>
+        </article>`;
+    }).join("");
   }
 
   function updateSharePreview() {
@@ -509,33 +588,25 @@
     if (ta) ta.value = msg;
   }
 
-  function downloadConfigJs() {
-    const content = buildConfigJsSource();
-    const blob = new Blob([content], { type: "application/javascript;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "config.js";
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-    window.KokosApp.showToast("⬇️ Archivo config.js descargado");
-  }
-
   function bindAdminEvents() {
     document.querySelectorAll("[data-open-admin]").forEach((btn) => {
       btn.addEventListener("click", openAdminModal);
     });
 
     document.getElementById("btn-admin-unlock").addEventListener("click", tryUnlock);
-    document.getElementById("admin-pin-input").addEventListener("keydown", (e) => {
-      if (e.key === "Enter") tryUnlock();
+    ["admin-email", "admin-password"].forEach((id) => {
+      document.getElementById(id).addEventListener("keydown", (event) => {
+        if (event.key === "Enter") tryUnlock();
+      });
     });
 
     document.querySelectorAll(".admin-tab").forEach((btn) => {
-      btn.addEventListener("click", () => switchAdminTab(btn.dataset.adminTab));
+      btn.addEventListener("click", () => {
+        switchAdminTab(btn.dataset.adminTab);
+        if (btn.dataset.adminTab === "pedidos") renderOrders();
+      });
     });
+    document.getElementById("adm-order-search").addEventListener("input", () => renderOrders(false));
 
     // Actualizar círculo del mapa al cambiar radio o coordenadas
     ["adm-radio-centro", "adm-lat", "adm-lng"].forEach((id) => {
@@ -628,19 +699,28 @@
       renderMenuEditors();
     });
 
-    // Guardar cambios y aplicar inmediatamente
-    document.getElementById("adm-save-all").addEventListener("click", () => {
-      collectAllDraft();
-      window.KokosApp.saveConfig(draft);
-      updateSharePreview();
-      window.KokosApp.showToast("✅ Cambios guardados y aplicados");
-      window.KokosApp.closeModal("admin-modal");
-    });
-
-    // Exportar / Copiar config.js
-    document.getElementById("adm-download-config").addEventListener("click", downloadConfigJs);
-    document.getElementById("adm-copy-config").addEventListener("click", () => {
-      window.KokosApp.copyTextToClipboard(buildConfigJsSource(), "📋 Código de config.js copiado");
+    // Publicar el menú de forma compartida en Supabase.
+    document.getElementById("adm-save-all").addEventListener("click", async (event) => {
+      const button = event.currentTarget;
+      button.disabled = true;
+      try {
+        collectAllDraft();
+        const rows = await window.KokosSupabase.request("app_config?id=eq.main", {
+          method: "PATCH",
+          headers: { Prefer: "return=representation" },
+          body: JSON.stringify({ config: draft, updated_at: new Date().toISOString() })
+        });
+        if (!rows.length) throw new Error("Supabase no publicó cambios. Verifica permisos de administrador.");
+        window.KokosApp.saveConfig(draft);
+        updateSharePreview();
+        window.KokosApp.showToast("✅ Menú publicado para todos en este link");
+        window.KokosApp.closeModal("admin-modal");
+      } catch (error) {
+        showLoginError(error.message);
+        window.KokosApp.showToast(error.message || "No se pudieron guardar los cambios");
+      } finally {
+        button.disabled = false;
+      }
     });
 
     // Compartir mensaje por WhatsApp
@@ -655,13 +735,14 @@
       window.KokosApp.copyTextToClipboard(msg, "📋 Mensaje con link copiado");
     });
 
-    // Restaurar valores originales
-    document.getElementById("adm-reset-config").addEventListener("click", () => {
-      if (window.confirm("¿Seguro que quieres restaurar los valores originales de config.js?")) {
-        window.KokosApp.resetConfigToDefault();
-        draft = window.KokosApp.getConfig();
-        showAdminWorkspace();
-        window.KokosApp.showToast("Valores originales restaurados");
+    document.getElementById("adm-sign-out").addEventListener("click", async () => {
+      try {
+        await window.KokosSupabase.signOut();
+        document.getElementById("admin-content").classList.add("hidden");
+        document.getElementById("admin-lock-screen").classList.remove("hidden");
+        document.getElementById("admin-password").value = "";
+      } catch (error) {
+        window.KokosApp.showToast(`No se pudo cerrar sesión: ${error.message}`);
       }
     });
   }

@@ -43,5 +43,5 @@ const server = http.createServer((req, res) => {
 
 server.listen(PORT, HOST, () => {
   console.log(`\n🍕 Kokos Pizza corriendo en: http://${HOST}:${PORT}`);
-  console.log(`⚙️  Panel Admin directo:      http://${HOST}:${PORT}/?admin=1 (PIN: 1234)\n`);
+  console.log(`⚙️  Panel Admin directo:      http://${HOST}:${PORT}/?admin=1 (requiere Supabase Auth)\n`);
 });
