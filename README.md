@@ -4,13 +4,18 @@ Aplicación web estática para consultar el menú, armar pedidos con precios por
 
 ## Desarrollo local
 
-Requiere Node.js, sin dependencias de npm:
+Requiere Node.js 18+, sin dependencias de npm:
 
 ```sh
-node server.js
+cp .env.example .env
+# Edita .env con tu SUPABASE_URL y SUPABASE_ANON_KEY (nunca service_role)
+npm start
 ```
 
-Abre `http://localhost:3000`. El GPS del navegador requiere HTTPS o localhost.
+Abre `http://127.0.0.1:3000`. El GPS del navegador requiere HTTPS o `localhost` / `127.0.0.1`.
+
+- `server.js` lee `.env` automáticamente, sirve `/supabase-config.js` en memoria (sin escribir llaves en archivos versionados) y solo permite acceso a archivos públicos explícitos (bloquea `.env`, `.git/`, `supabase/`, `scripts/` y `server.js`).
+- Si detecta accidentalmente una clave `service_role` o `sb_secret_*` en `SUPABASE_ANON_KEY`, el servidor y el script de build se detienen para evitar exponerla al navegador.
 
 ## Configurar Supabase
 
@@ -24,26 +29,30 @@ Abre `http://localhost:3000`. El GPS del navegador requiere HTTPS o localhost.
    on conflict (user_id) do nothing;
    ```
 
-4. Copia la **Project URL** y la **anon/public key** a `supabase-config.js`:
+4. Configura las variables de entorno (**Project URL** y **anon / publishable key**):
+   - **En local**: copia `.env.example` a `.env` (ignorado por Git) y define `SUPABASE_URL` y `SUPABASE_ANON_KEY`.
+   - **En producción (hosting estático como Vercel, Netlify, Cloudflare Pages o GitHub Pages)**: configura `SUPABASE_URL` y `SUPABASE_ANON_KEY` en las variables de entorno del proveedor y define el comando de build:
 
-   ```js
-   window.KOKOS_SUPABASE_CONFIG = {
-     url: "https://TU-PROYECTO.supabase.co",
-     anonKey: "TU_CLAVE_PUBLICA_ANON"
-   };
-   ```
+     ```sh
+     npm run build
+     ```
 
-   Esta clave es pública y está limitada por RLS; nunca pongas la `service_role` key en los archivos del sitio.
-5. Instala Supabase CLI, inicia sesión y vincula el proyecto:
+     Esto ejecuta `node scripts/generate-supabase-config.js --strict`, que genera `supabase-config.js` (ignorado por Git) durante el despliegue sin guardar credenciales en el repositorio.
+
+   > **Nota de seguridad**: `SUPABASE_ANON_KEY` es pública por diseño para navegadores y está limitada por Row Level Security (RLS). **Nunca** pongas `SUPABASE_SERVICE_ROLE_KEY` ni llaves `sb_secret_*` en `.env` del frontend ni en variables públicas de build.
+
+5. Instala Supabase CLI, inicia sesión, configura los orígenes permitidos para CORS y despliega la Edge Function:
 
    ```sh
    supabase login
    supabase link --project-ref TU_PROJECT_REF
+   supabase secrets set ALLOWED_ORIGINS=https://tu-dominio.com,http://127.0.0.1:3000,http://localhost:3000
    supabase functions deploy order-submit --no-verify-jwt
    ```
 
-   La función acepta pedidos de clientes sin sesión, recalcula importes a partir del menú publicado y guarda el cliente, pedido y sus líneas en una transacción. `SUPABASE_URL` y `SUPABASE_SERVICE_ROLE_KEY` se leen del entorno seguro de Edge Functions; no se exponen al navegador. El endpoint tiene validaciones de forma/cantidad y clave idempotente para reintentos.
-6. Despliega la carpeta estática en el hosting HTTPS habitual y abre `/?admin=1`. Inicia sesión con la cuenta invitada. En **Publicar**, guarda el menú inicial. Desde entonces, las ediciones del dashboard se comparten desde el mismo link sin reemplazar `config.js`.
+   La función acepta pedidos de clientes sin sesión, valida el origen contra `ALLOWED_ORIGINS` (cuando está configurado), recalcula importes a partir del menú publicado y guarda el cliente, pedido y sus líneas en una transacción. `SUPABASE_URL` y `SUPABASE_SERVICE_ROLE_KEY` se leen del entorno seguro de Edge Functions; no se exponen al navegador.
+
+6. Abre `/?admin=1` en tu despliegue HTTPS e inicia sesión con la cuenta administradora invitada. En **Publicar**, guarda el menú inicial. Desde entonces, las ediciones del dashboard se comparten desde el mismo link sin reemplazar `config.js`.
 
 La tabla `app_config` se inicializa vacía: hasta guardar la configuración por primera vez, el sitio muestra `config.js` como menú de respaldo. Si Supabase no está configurado o no responde, los pedidos aún pueden continuar hacia WhatsApp, y el estado indica explícitamente si no se guardaron.
 
@@ -51,7 +60,7 @@ La tabla `app_config` se inicializa vacía: hasta guardar la configuración por 
 
 - Solo cuentas incluidas en `admin_users` pueden publicar el menú o consultar pedidos/clientes. La tabla de pedidos y clientes no permite lectura pública; Row Level Security está habilitado por la migración.
 - El botón de administración no se muestra en el menú del cliente. El panel se abre con `/?admin=1` y exige inicio de sesión.
-- Los pedidos se almacenan al enviarlos y contienen los datos de entrega necesarios, detalle/precios y datos de contacto. Se requiere marcar el consentimiento del checkout antes de enviar/guardar. El texto implementado es informativo y debe revisarse con el negocio: agrega su aviso de privacidad y define un periodo de retención antes del despliegue público.
+- Los pedidos se almacenan al enviarlos y contienen los datos de entrega necesarios, detalle/precios y datos de contacto. Se requiere marcar el consentimiento del checkout antes de enviar/guardar. Completa los campos entre corchetes de `aviso-privacidad.html` antes del despliegue público.
 - El historial del panel muestra hasta 100 pedidos recientes y permite filtrar por folio, nombre o teléfono.
 - Los grupos de opciones de complementos/bebidas se editan por producto como JSON. Ejemplo:
 
@@ -73,6 +82,9 @@ La tabla `app_config` se inicializa vacía: hasta guardar la configuración por 
 
 ## Comprobaciones antes de abrir pedidos
 
+- Confirmar que `.env` y `supabase-config.js` no aparecen en `git status` ni en commits de GitHub.
+- Mergear esta rama a `dev`/`main` para retirar el antiguo `pinAdmin` de la versión anterior.
+- Confirmar que `ALLOWED_ORIGINS` está configurado en Supabase Secrets y que `aviso-privacidad.html` ya no tiene campos entre corchetes.
 - Confirmar que el mismo menú publicado carga en un navegador sin sesión y en otro dispositivo.
 - Probar login válido/inválido y comprobar que una cuenta no administradora no entra al panel.
 - Probar pedidos de complemento con y sin variante requerida, precios adicionales, tarifa por zona y envío por WhatsApp.

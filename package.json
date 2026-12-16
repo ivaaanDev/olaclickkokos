@@ -1,0 +1,15 @@
+{
+  "name": "kokos-pizza",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Aplicación web de pedidos por WhatsApp para Kokos Pizza respaldada por Supabase.",
+  "scripts": {
+    "start": "node server.js",
+    "build": "node scripts/generate-supabase-config.js --strict",
+    "build:config": "node scripts/generate-supabase-config.js",
+    "build:config:strict": "node scripts/generate-supabase-config.js --strict"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

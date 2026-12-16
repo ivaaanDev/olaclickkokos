@@ -2,11 +2,33 @@ import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 
 const supabaseUrl = Deno.env.get("SUPABASE_URL") || "";
 const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
+const allowedOrigins = (Deno.env.get("ALLOWED_ORIGINS") || "")
+  .split(",")
+  .map((origin) => origin.trim().replace(/\/+$/, ""))
+  .filter(Boolean);
+const ALLOWED_PAYMENT_METHODS = new Set(["Efectivo", "Transferencia", "Tarjeta"]);
+
+const baseCorsHeaders = {
   "Access-Control-Allow-Headers": "authorization, apikey, content-type",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
+
+function resolveCors(request) {
+  const origin = (request.headers.get("origin") || "").trim().replace(/\/+$/, "");
+  if (!allowedOrigins.length) {
+    return { allowed: true, headers: { ...baseCorsHeaders, "Access-Control-Allow-Origin": "*" } };
+  }
+  if (!origin) {
+    return { allowed: true, headers: { ...baseCorsHeaders, Vary: "Origin" } };
+  }
+  if (allowedOrigins.includes(origin)) {
+    return {
+      allowed: true,
+      headers: { ...baseCorsHeaders, "Access-Control-Allow-Origin": origin, Vary: "Origin" },
+    };
+  }
+  return { allowed: false, headers: { ...baseCorsHeaders, Vary: "Origin" } };
+}
 
 class ApiError extends Error {
   constructor(message, status = 400) {
@@ -15,7 +37,7 @@ class ApiError extends Error {
   }
 }
 
-function jsonResponse(body, status = 200) {
+function jsonResponse(body, status = 200, corsHeaders = baseCorsHeaders) {
   return new Response(JSON.stringify(body), {
     status,
     headers: { ...corsHeaders, "Content-Type": "application/json" },
@@ -103,8 +125,10 @@ function priceFor(config, item, discount) {
 }
 
 serve(async (request) => {
-  if (request.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
-  if (request.method !== "POST") return jsonResponse({ error: "Método no permitido." }, 405);
+  const cors = resolveCors(request);
+  if (!cors.allowed) return jsonResponse({ error: "Origen no permitido." }, 403, cors.headers);
+  if (request.method === "OPTIONS") return new Response("ok", { headers: cors.headers });
+  if (request.method !== "POST") return jsonResponse({ error: "Método no permitido." }, 405, cors.headers);
 
   try {
     if (!supabaseUrl || !serviceRoleKey) {
@@ -138,9 +162,18 @@ serve(async (request) => {
     if (body.orderMode === "envio" && !zone && !gps) throw new ApiError("Zona de entrega inválida.");
     let expectedDiscount = body.orderMode !== "envio";
     if (body.orderMode === "envio") {
-      expectedDiscount = zone
-        ? zone.tipoPrecio === "descuento"
-        : haversineKm(config.negocio.ubicacionLocal, gps) <= Number(config.negocio.radioZonaCentroKm || 2.5);
+      if (zone) {
+        expectedDiscount = zone.tipoPrecio === "descuento";
+      } else {
+        const store = config.negocio?.ubicacionLocal;
+        if (!store || !Number.isFinite(Number(store.lat)) || !Number.isFinite(Number(store.lng))) {
+          throw new ApiError("La ubicación del local no está configurada.", 503);
+        }
+        expectedDiscount = haversineKm(
+          { lat: Number(store.lat), lng: Number(store.lng) },
+          gps
+        ) <= Number(config.negocio.radioZonaCentroKm || 2.5);
+      }
     }
     if (body.discount !== expectedDiscount) throw new ApiError("La tarifa ya no coincide con el menú vigente.");
     const discount = expectedDiscount;
@@ -157,6 +190,8 @@ serve(async (request) => {
     };
     const folio = safeText(body.folio, 20);
     if (!/^KP-[0-9A-F]{12}$/.test(folio)) throw new ApiError("Folio inválido.");
+    const paymentMethod = safeText(body.paymentMethod, 40);
+    if (!ALLOWED_PAYMENT_METHODS.has(paymentMethod)) throw new ApiError("Método de pago inválido.");
     const details = {
       customerName: name,
       phone,
@@ -181,7 +216,7 @@ serve(async (request) => {
           subtotal,
           delivery_fee: deliveryFee,
           total: subtotal + deliveryFee,
-          payment_method: safeText(body.paymentMethod, 40),
+          payment_method: paymentMethod,
         },
         items: items.map((item) => ({
           snapshot: item.snapshot,
@@ -192,10 +227,14 @@ serve(async (request) => {
       }),
     });
     if (!rpcResponse.ok) throw new ApiError("No se pudo guardar el pedido.", 502);
-    return jsonResponse(await rpcResponse.json());
+    return jsonResponse(await rpcResponse.json(), 200, cors.headers);
   } catch (error) {
     const status = error instanceof ApiError ? error.status : error instanceof SyntaxError ? 400 : 500;
-    return jsonResponse({ error: error instanceof Error ? error.message : "Error al registrar el pedido." }, status);
+    if (status >= 500) console.error("order-submit internal error:", error);
+    const message = status >= 500
+      ? "Error interno al registrar el pedido."
+      : error instanceof Error ? error.message : "Error al registrar el pedido.";
+    return jsonResponse({ error: message }, status, cors.headers);
   }
 });
 

@@ -716,7 +716,7 @@
         window.KokosApp.showToast("✅ Menú publicado para todos en este link");
         window.KokosApp.closeModal("admin-modal");
       } catch (error) {
-        showLoginError(error.message);
+        console.error("No se pudieron guardar los cambios en Supabase.", error);
         window.KokosApp.showToast(error.message || "No se pudieron guardar los cambios");
       } finally {
         button.disabled = false;
@@ -727,7 +727,7 @@
     document.getElementById("adm-share-wa").addEventListener("click", () => {
       updateSharePreview();
       const msg = document.getElementById("adm-share-preview").value;
-      window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, "_blank", "noopener");
+      window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, "_blank", "noopener,noreferrer");
     });
     document.getElementById("adm-copy-share").addEventListener("click", () => {
       updateSharePreview();
