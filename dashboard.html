@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="es-MX">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>Dashboard de ventas · Kokos Pizza</title>
+  <meta name="theme-color" content="#18181B" />
+  <link rel="icon" type="image/jpeg" href="assets/kokos-logo.jpg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body class="dash-body">
+  <header class="dash-header">
+    <div class="dash-wrap dash-header-inner">
+      <div class="dash-brand">
+        <img src="assets/kokos-logo.jpg" alt="" class="dash-logo" />
+        <div>
+          <strong id="dash-store-name">Kokos Pizza</strong>
+          <span>Dashboard de ventas</span>
+        </div>
+      </div>
+      <button type="button" id="dash-sign-out" class="btn-ghost hidden">Cerrar sesión</button>
+    </div>
+  </header>
+
+  <main class="dash-wrap dash-main">
+    <!-- Login -->
+    <section id="dash-login" class="dash-card dash-login hidden" aria-labelledby="dash-login-title">
+      <h1 id="dash-login-title">Inicia sesión</h1>
+      <p class="help-text">Usa la cuenta administradora del negocio.</p>
+      <form id="dash-login-form" class="dash-login-form">
+        <label class="field-label" for="dash-email">Correo</label>
+        <input type="email" id="dash-email" class="text-input" autocomplete="username" required />
+        <label class="field-label" for="dash-password">Contraseña</label>
+        <input type="password" id="dash-password" class="text-input" autocomplete="current-password" required />
+        <div id="dash-login-error" class="form-error hidden" role="alert"></div>
+        <button type="submit" id="dash-login-btn" class="btn-primary btn-full">Entrar</button>
+      </form>
+    </section>
+
+    <!-- Dashboard -->
+    <section id="dash-content" class="hidden" aria-label="Métricas de ventas">
+      <div class="dash-filters" role="group" aria-label="Periodo">
+        <div class="dash-presets">
+          <button type="button" class="dash-chip" data-range="today">Hoy</button>
+          <button type="button" class="dash-chip active" data-range="7">7 días</button>
+          <button type="button" class="dash-chip" data-range="30">30 días</button>
+        </div>
+        <form id="dash-custom-range" class="dash-custom">
+          <label><span>Desde</span><input type="date" id="dash-from" class="text-input" required /></label>
+          <label><span>Hasta</span><input type="date" id="dash-to" class="text-input" required /></label>
+          <button type="submit" class="btn-secondary">Aplicar</button>
+        </form>
+      </div>
+
+      <p id="dash-range-label" class="dash-range-label"></p>
+      <div id="dash-error" class="form-error hidden" role="alert"></div>
+
+      <div class="dash-kpis" id="dash-kpis" aria-live="polite">
+        <article class="dash-card dash-kpi">
+          <h2>Ventas</h2>
+          <p class="dash-kpi-value" data-kpi="sales">—</p>
+          <p class="dash-kpi-delta" data-delta="sales"></p>
+        </article>
+        <article class="dash-card dash-kpi">
+          <h2>Pedidos</h2>
+          <p class="dash-kpi-value" data-kpi="orders">—</p>
+          <p class="dash-kpi-delta" data-delta="orders"></p>
+        </article>
+        <article class="dash-card dash-kpi">
+          <h2>Ticket promedio</h2>
+          <p class="dash-kpi-value" data-kpi="avg_ticket">—</p>
+          <p class="dash-kpi-delta" data-delta="avg_ticket"></p>
+        </article>
+      </div>
+
+      <article class="dash-card dash-chart-card">
+        <h2>Ventas por día</h2>
+        <div id="dash-chart" class="dash-chart" role="img" aria-label="Gráfica de ventas por día"></div>
+        <div id="dash-tooltip" class="dash-tooltip hidden" role="presentation"></div>
+        <details class="dash-table-toggle">
+          <summary>Ver como tabla</summary>
+          <table class="dash-table">
+            <thead><tr><th scope="col">Día</th><th scope="col">Pedidos</th><th scope="col">Ventas</th></tr></thead>
+            <tbody id="dash-table-body"></tbody>
+          </table>
+        </details>
+      </article>
+    </section>
+  </main>
+
+  <footer class="dash-footer">
+    <p class="footer-platform" data-ai-platform></p>
+  </footer>
+
+  <script src="config.js"></script>
+  <script src="platform.js"></script>
+  <script src="supabase-config.js"></script>
+  <script src="supabase-client.js"></script>
+  <script src="dashboard.js"></script>
+</body>
+</html>

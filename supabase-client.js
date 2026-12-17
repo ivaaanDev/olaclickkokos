@@ -85,6 +85,13 @@
     return response.json();
   }
 
+  async function rpc(name, args = {}) {
+    return request(`rpc/${encodeURIComponent(name)}`, {
+      method: "POST",
+      body: JSON.stringify(args)
+    });
+  }
+
   async function signIn(email, password) {
     const session = await authRequest("token?grant_type=password", { email, password });
     session.expires_at = Math.floor(Date.now() / 1000) + Number(session.expires_in || 3600);
@@ -129,6 +136,7 @@
     signIn,
     signOut,
     request,
+    rpc,
     saveOrder
   };
 })();

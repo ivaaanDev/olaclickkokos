@@ -56,6 +56,18 @@ Abre `http://127.0.0.1:3000`. El GPS del navegador requiere HTTPS o `localhost` 
 
 La tabla `app_config` se inicializa vacía: hasta guardar la configuración por primera vez, el sitio muestra `config.js` como menú de respaldo. Si Supabase no está configurado o no responde, los pedidos aún pueden continuar hacia WhatsApp, y el estado indica explícitamente si no se guardaron.
 
+## Dashboard de ventas
+
+Página aparte para el administrador con KPIs (ventas, número de pedidos y ticket promedio, comparados contra el periodo anterior de igual duración) y una gráfica de ventas por día. Filtros: Hoy, 7 días, 30 días o rango personalizado (máximo 366 días). Los días se agrupan en horario `America/Mexico_City`.
+
+1. Ejecuta `supabase/migrations/202612170001_dashboard_metrics.sql` en SQL Editor (o `supabase db push`). Crea la función `dashboard_metrics`, que solo responde a cuentas registradas en `admin_users` y devuelve únicamente datos agregados.
+2. Abre `/dashboard` en local (`npm start`) o `/dashboard.html` en hosting estático (o agrega una regla de rewrite `/dashboard → /dashboard.html`). También hay un botón **📊 Abrir dashboard de ventas** en la pestaña Pedidos del panel Admin.
+3. Inicia sesión con la misma cuenta administradora del panel.
+
+## Marca de la plataforma (A&I)
+
+El pie de la tienda y del dashboard muestra “Plataforma de pedidos por A&I”. Los datos viven en `platform.js` (fuera de `config.js` y de Supabase para que el menú publicado no los reemplace). Completa ahí `url` (y ajusta `nombre`/`texto` si hace falta); si `url` está vacío se muestra solo el nombre, sin enlace.
+
 ## Administración y privacidad
 
 - Solo cuentas incluidas en `admin_users` pueden publicar el menú o consultar pedidos/clientes. La tabla de pedidos y clientes no permite lectura pública; Row Level Security está habilitado por la migración.
