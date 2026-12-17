@@ -61,6 +61,7 @@
 
   function loadConfig() {
     const base = deepClone(window.KOKOS_DEFAULT_CONFIG);
+    if (window.KokosSupabase?.isConfigured()) return base;
     try {
       const saved = localStorage.getItem(STORAGE_CONFIG_KEY);
       if (!saved) return base;
@@ -96,6 +97,32 @@
       console.warn("No se pudo guardar config en localStorage", err);
     }
     refreshAllUI();
+  }
+
+  async function loadPublishedConfig() {
+    if (!window.KokosSupabase?.isConfigured()) return false;
+    const rows = await window.KokosSupabase.request("app_config?id=eq.main&select=config&limit=1", {
+      auth: false,
+      cache: "no-store"
+    });
+    const published = rows[0]?.config;
+    if (!published || !published.negocio) return false;
+    state.config = {
+      ...deepClone(window.KOKOS_DEFAULT_CONFIG),
+      ...published,
+      negocio: { ...deepClone(window.KOKOS_DEFAULT_CONFIG.negocio), ...(published.negocio || {}) },
+      tamanos: Array.isArray(published.tamanos) ? published.tamanos : window.KOKOS_DEFAULT_CONFIG.tamanos,
+      zonas: Array.isArray(published.zonas) ? published.zonas : window.KOKOS_DEFAULT_CONFIG.zonas,
+      especialidades: Array.isArray(published.especialidades) ? published.especialidades : window.KOKOS_DEFAULT_CONFIG.especialidades,
+      extras: Array.isArray(published.extras) ? published.extras : window.KOKOS_DEFAULT_CONFIG.extras,
+      complementos: Array.isArray(published.complementos) ? published.complementos : window.KOKOS_DEFAULT_CONFIG.complementos
+    };
+    try {
+      localStorage.setItem(STORAGE_CONFIG_KEY, JSON.stringify(state.config));
+    } catch (error) {
+      console.warn("No se pudo guardar una copia local de la configuración publicada.", error);
+    }
+    return true;
   }
 
   function resetConfigToDefault() {
@@ -752,19 +779,28 @@
         .map((item) => {
           const soldOut = item.disponible === false;
           const p = getSidePrice(item);
-          const inCart = state.cart.find((c) => c.type === "side" && c.sideId === item.id);
-          const actionHtml = inCart
-            ? `
-              <div class="inline-stepper">
-                <button type="button" data-side-dec="${escapeHtml(item.id)}" aria-label="Restar">−</button>
-                <span>${inCart.qty}</span>
-                <button type="button" data-side-inc="${escapeHtml(item.id)}" aria-label="Sumar">+</button>
-              </div>
-            `
-            : `<button type="button" class="btn-add-pill" data-side-add="${escapeHtml(item.id)}">+ Agregar</button>`;
+          const groups = Array.isArray(item.gruposOpciones) ? item.gruposOpciones : [];
+          const optionsHtml = groups.map((group) => `
+            <label class="side-option-label">
+              <span>${escapeHtml(group.nombre)}${group.requerido ? " *" : ""}</span>
+              <select class="select-input" data-side-group="${escapeHtml(group.id)}">
+                <option value="">${group.requerido ? "Elige una opción" : "Sin selección"}</option>
+                ${(group.opciones || []).map((option) => `<option value="${escapeHtml(option.id)}">${escapeHtml(option.nombre)}${Number(option.precioDelta) ? ` (+${money(option.precioDelta)})` : ""}</option>`).join("")}
+              </select>
+            </label>
+          `).join("");
+          const cartItems = state.cart.filter((entry) => entry.type === "side" && entry.sideId === item.id);
+          const cartHtml = cartItems.map((entry) => {
+            const labels = entry.variants.map((variant) => {
+              const group = groups.find((candidate) => candidate.id === variant.groupId);
+              const option = group?.opciones?.find((candidate) => candidate.id === variant.optionId);
+              return option ? `${group.nombre}: ${option.nombre}` : "";
+            }).filter(Boolean).join(", ");
+            return `<div class="side-cart-row"><span>${escapeHtml(labels || item.nombre)} × ${entry.qty}</span><div class="inline-stepper"><button type="button" data-side-dec="${escapeHtml(entry.uid)}" aria-label="Restar">−</button><button type="button" data-side-inc="${escapeHtml(entry.uid)}" aria-label="Sumar">+</button></div></div>`;
+          }).join("");
 
           return `
-            <article class="product-card ${soldOut ? "is-soldout" : ""}">
+            <article class="product-card ${groups.length ? "product-card-options" : ""} ${soldOut ? "is-soldout" : ""}">
               <div class="product-avatar">${escapeHtml(item.emoji || "🍗")}</div>
               <div class="product-info">
                 <div class="product-head">
@@ -776,15 +812,17 @@
                   <span class="product-price">${money(p.current)}</span>
                   ${p.discount > 0 ? `<span class="product-price-old">${money(p.original)}</span>` : ""}
                 </div>
+                ${optionsHtml ? `<div class="side-options">${optionsHtml}</div>` : ""}
+                ${cartHtml}
               </div>
-              ${soldOut ? "" : actionHtml}
+              ${soldOut ? "" : `<button type="button" class="btn-add-pill" data-side-add="${escapeHtml(item.id)}">+ Agregar</button>`}
             </article>
           `;
         })
         .join("");
 
       listEl.querySelectorAll("[data-side-add]").forEach((b) => {
-        b.addEventListener("click", () => addSideToCart(b.dataset.sideAdd));
+        b.addEventListener("click", () => addSideToCart(b.dataset.sideAdd, b.closest(".product-card")));
       });
       listEl.querySelectorAll("[data-side-inc]").forEach((b) => {
         b.addEventListener("click", () => adjustSideQty(b.dataset.sideInc, 1));
@@ -1005,8 +1043,22 @@
   // =========================================================================
   // CARRITO Y CÁLCULOS EN TIEMPO REAL
   // =========================================================================
-  function addSideToCart(sideId) {
-    const existing = state.cart.find((c) => c.type === "side" && c.sideId === sideId);
+  function addSideToCart(sideId, card) {
+    const product = state.config.complementos.find((entry) => entry.id === sideId);
+    const groups = Array.isArray(product?.gruposOpciones) ? product.gruposOpciones : [];
+    const variants = [];
+    for (const group of groups) {
+      const optionId = card.querySelector(`[data-side-group="${CSS.escape(group.id)}"]`)?.value || "";
+      if (group.requerido && !optionId) {
+        showToast(`Elige ${group.nombre.toLowerCase()}`);
+        return;
+      }
+      if (optionId) variants.push({ groupId: group.id, optionId });
+    }
+    const variantKey = JSON.stringify(variants);
+    const existing = state.cart.find((entry) =>
+      entry.type === "side" && entry.sideId === sideId && JSON.stringify(entry.variants || []) === variantKey
+    );
     if (existing) {
       existing.qty += 1;
     } else {
@@ -1014,6 +1066,7 @@
         uid: "s_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6),
         type: "side",
         sideId,
+        variants,
         qty: 1
       });
     }
@@ -1022,8 +1075,8 @@
     showToast("Agregado a tu pedido");
   }
 
-  function adjustSideQty(sideId, delta) {
-    const idx = state.cart.findIndex((c) => c.type === "side" && c.sideId === sideId);
+  function adjustSideQty(uid, delta) {
+    const idx = state.cart.findIndex((c) => c.type === "side" && c.uid === uid);
     if (idx === -1) return;
     state.cart[idx].qty += delta;
     if (state.cart[idx].qty <= 0) {
@@ -1104,8 +1157,13 @@
           const side = state.config.complementos.find((s) => s.id === item.sideId);
           if (!side) return null;
           const p = getSidePrice(side);
-          const lineCurrent = p.current * item.qty;
-          const lineOriginal = p.original * item.qty;
+          const variants = (item.variants || []).map((variant) => {
+            const group = side.gruposOpciones?.find((entry) => entry.id === variant.groupId);
+            return group?.opciones?.find((entry) => entry.id === variant.optionId);
+          }).filter(Boolean);
+          const adjustment = variants.reduce((sum, option) => sum + (Number(option.precioDelta) || 0), 0);
+          const lineCurrent = (p.current + adjustment) * item.qty;
+          const lineOriginal = (p.original + adjustment) * item.qty;
           subtotalCurrent += lineCurrent;
           subtotalOriginal += lineOriginal;
           totalItems += item.qty;
@@ -1114,7 +1172,7 @@
             uid: item.uid,
             qty: item.qty,
             title: side.nombre,
-            flavorText: "",
+            flavorText: variants.map((option) => option.nombre).join(", "),
             extrasText: "",
             notes: "",
             lineCurrent,
@@ -1328,7 +1386,6 @@
       document.getElementById("co-name").focus();
       return null;
     }
-
     if (state.orderMode === "envio") {
       if (!address && !state.gps) {
         showCheckoutError("Por favor ingresa tu calle y número, o adjunta tu ubicación GPS.");
@@ -1342,81 +1399,35 @@
       }
     }
 
-    saveCustomerFields({ name, phone, address, references });
-
     const summary = evaluateCart();
     const discountOn = isDiscountActive();
-    const folio = "KP-" + String(Math.floor(1000 + Math.random() * 9000));
-    const nowStr = new Date().toLocaleTimeString("es-MX", { hour: "2-digit", minute: "2-digit" });
-
-    const lines = [];
-    lines.push(`🍕 *NUEVO PEDIDO — ${state.config.negocio.nombre.toUpperCase()}*`);
-    lines.push(`🧾 *Folio:* #${folio} · ${nowStr}`);
-    lines.push("────────────────────");
-    lines.push(`📦 *Modalidad:* ${getModeLabel(state.orderMode)}`);
-
-    if (state.orderMode === "envio") {
-      const zone = getSelectedZone();
-      lines.push(`📍 *Zona:* ${zone ? zone.nombre : "Ubicación por GPS"}`);
-    }
-
-    lines.push(
-      `🏷️ *Tarifa:* ${discountOn ? state.config.negocio.etiquetaDescuento : state.config.negocio.etiquetaOriginal}`
-    );
-
-    if (state.orderMode === "envio") {
-      if (address) lines.push(`🏠 *Dirección:* ${address}`);
-      if (references) lines.push(`🧭 *Referencias:* ${references}`);
-      if (state.gps) {
-        lines.push(
-          `🗺️ *Ubicación GPS:* https://maps.google.com/?q=${state.gps.lat.toFixed(6)},${state.gps.lng.toFixed(6)}`
-        );
-        lines.push(`📏 *Distancia aprox.:* ${state.gps.distanceKm.toFixed(1)} km del local`);
-      } else {
-        lines.push("🗺️ *Ubicación GPS:* (No adjuntada — confirmar en el chat)");
-      }
-    }
-
-    lines.push("────────────────────");
-    lines.push("🍽️ *DETALLE DEL PEDIDO:*");
-
+    const uuid = window.crypto?.randomUUID
+      ? window.crypto.randomUUID()
+      : "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (char) => {
+          const random = Math.random() * 16 | 0;
+          return (char === "x" ? random : (random & 3 | 8)).toString(16);
+        });
+    const folio = `KP-${uuid.replace(/-/g, "").slice(0, 12).toUpperCase()}`;
+    const lines = [
+      `🍕 *${state.config.negocio.nombre} · #${folio}*`,
+      `📦 ${getModeLabel(state.orderMode)}${state.orderMode === "envio" ? ` · ${getSelectedZone()?.nombre || "GPS"}` : ""}`
+    ];
     summary.lines.forEach((item) => {
-      lines.push(`• *${item.qty}x ${item.title}* — ${money(item.lineCurrent)}`);
-      if (item.flavorText) lines.push(`   Sabor: ${item.flavorText}`);
-      if (item.extrasText) lines.push(`   Extras: ${item.extrasText}`);
-      if (item.notes) lines.push(`   Nota: ${item.notes}`);
+      const options = [item.flavorText, item.extrasText, item.notes].filter(Boolean).join("; ");
+      lines.push(`• ${item.qty}× ${item.title}${options ? ` (${options})` : ""} — ${money(item.lineCurrent)}`);
     });
-
-    lines.push("────────────────────");
-    if (summary.totalSavings > 0) {
-      lines.push(`💵 *Precio regular:* ${money(summary.subtotalOriginal)}`);
-      lines.push(`🎉 *Descuento Zona Centro / Local:* -${money(summary.totalSavings)}`);
-    } else {
-      lines.push(`💵 *Subtotal:* ${money(summary.subtotalCurrent)}`);
+    if (state.orderMode === "envio" && address) lines.push(`🏠 ${address}${references ? ` · Ref: ${references}` : ""}`);
+    if (state.orderMode === "envio" && state.gps) {
+      lines.push(`📍 https://maps.google.com/?q=${state.gps.lat.toFixed(6)},${state.gps.lng.toFixed(6)}`);
     }
-
-    if (state.orderMode === "envio") {
-      lines.push(
-        `🚚 *Envío:* ${summary.deliveryFee > 0 ? money(summary.deliveryFee) : "Incluido en tarifa"}`
-      );
-    }
-
-    lines.push(`✅ *TOTAL A PAGAR: ${money(summary.grandTotal)}*`);
-
+    lines.push(`✅ *Total: ${money(summary.grandTotal)}*`);
     let payText = state.paymentMethod;
     if (state.paymentMethod === "Efectivo" && cashAmount) {
       const paid = Number(cashAmount);
-      if (paid > summary.grandTotal) {
-        payText += ` (Paga con ${money(paid)} · Cambio: ${money(paid - summary.grandTotal)})`;
-      } else {
-        payText += ` (Paga con ${money(paid)})`;
-      }
+      payText += ` · paga con ${money(paid)}${paid > summary.grandTotal ? `, cambio ${money(paid - summary.grandTotal)}` : ""}`;
     }
-    lines.push(`💳 *Pago:* ${payText}`);
-    lines.push("────────────────────");
-    lines.push(`👤 *Cliente:* ${name}`);
-    if (phone) lines.push(`📱 *Teléfono:* ${phone}`);
-    if (orderNotes) lines.push(`📝 *Nota:* ${orderNotes}`);
+    lines.push(`💳 ${payText} · 👤 ${name}${phone ? ` · ${phone}` : ""}`);
+    if (orderNotes) lines.push(`📝 ${orderNotes}`);
 
     const ticketText = lines.join("\n");
     const waNumber = String(state.config.negocio.whatsapp || "").replace(/\D/g, "");
@@ -1424,7 +1435,34 @@
       ? `https://wa.me/${waNumber}?text=${encodeURIComponent(ticketText)}`
       : `https://wa.me/?text=${encodeURIComponent(ticketText)}`;
 
-    return { ticketText, waUrl };
+    const orderPayload = {
+      idempotencyKey: uuid,
+      folio,
+      customer: { name, phone },
+      orderMode: state.orderMode,
+      zoneId: state.orderMode === "envio" ? state.selectedZoneId : null,
+      zoneName: state.orderMode === "envio" ? getSelectedZone()?.nombre || "" : "",
+      discount: discountOn,
+      address,
+      references,
+      orderNotes,
+      paymentMethod: state.paymentMethod,
+      cashAmount,
+      gps: state.gps ? { lat: state.gps.lat, lng: state.gps.lng } : null,
+      items: state.cart.map((item) => ({
+        type: item.type,
+        qty: item.qty,
+        sideId: item.sideId,
+        variants: item.variants || [],
+        sizeId: item.sizeId,
+        primaryFlavorId: item.primaryFlavorId,
+        splitMode: item.splitMode,
+        secondFlavorId: item.secondFlavorId,
+        extraIds: item.extraIds || [],
+        notes: item.notes || ""
+      }))
+    };
+    return { ticketText, waUrl, orderPayload };
   }
 
   function showCheckoutError(msg) {
@@ -1433,9 +1471,20 @@
     errEl.classList.remove("hidden");
   }
 
-  function handleSendWhatsApp() {
+  async function handleSendWhatsApp() {
     const result = validateAndBuildOrder();
     if (!result) return;
+    if (!document.getElementById("co-data-consent").checked) {
+      showCheckoutError("Autoriza el uso de tus datos para gestionar este pedido y su historial.");
+      document.getElementById("co-data-consent").focus();
+      return;
+    }
+    saveCustomerFields({
+      name: document.getElementById("co-name").value.trim(),
+      phone: document.getElementById("co-phone").value.trim(),
+      address: document.getElementById("co-address").value.trim(),
+      references: document.getElementById("co-references").value.trim()
+    });
 
     state.lastTicketText = result.ticketText;
     state.lastWhatsAppUrl = result.waUrl;
@@ -1446,8 +1495,17 @@
     document.getElementById("checkout-success-view").classList.remove("hidden");
     document.getElementById("success-ticket-preview").textContent = result.ticketText;
     document.getElementById("btn-reopen-whatsapp").href = result.waUrl;
+    const status = document.getElementById("order-save-status");
+    status.textContent = "Guardando el pedido de forma segura…";
 
     window.open(result.waUrl, "_blank", "noopener");
+    try {
+      const saved = await window.KokosSupabase.saveOrder(result.orderPayload);
+      status.textContent = `✅ Pedido guardado${saved.folio ? ` · ${saved.folio}` : ""}.`;
+    } catch (error) {
+      console.error("No se pudo guardar el pedido.", error);
+      status.textContent = `⚠️ No se guardó en la base de datos. El mensaje de WhatsApp sigue disponible. ${error.message}`;
+    }
   }
 
   function copyTextToClipboard(text, okMsg) {
@@ -1667,8 +1725,17 @@
     closeDestinationGate
   };
 
-  function init() {
+  async function init() {
     bindEvents();
+    if (window.KokosSupabase?.isConfigured()) {
+      try {
+        const loaded = await loadPublishedConfig();
+        if (!loaded) showToast("No hay menú publicado en Supabase; se muestra la configuración inicial.");
+      } catch (error) {
+        console.error("No se pudo cargar el menú compartido.", error);
+        showToast("No se pudo cargar el menú compartido; se muestra la configuración inicial.");
+      }
+    }
     refreshAllUI();
 
     // Si la URL incluye ?admin=1, abrir directamente el Panel Admin para el dueño
