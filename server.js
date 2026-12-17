@@ -50,7 +50,10 @@ const PUBLIC_FILES = new Set([
   "/config.js",
   "/supabase-client.js",
   "/app.js",
-  "/admin.js"
+  "/admin.js",
+  "/platform.js",
+  "/dashboard.html",
+  "/dashboard.js"
 ]);
 
 const PUBLIC_DIR_PREFIXES = ["/assets/"];
@@ -107,7 +110,8 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  const normalizedPath = path.posix.normalize(decodedPath === "/" ? "/index.html" : decodedPath);
+  const ROUTE_ALIASES = { "/": "/index.html", "/dashboard": "/dashboard.html", "/dashboard/": "/dashboard.html" };
+  const normalizedPath = path.posix.normalize(ROUTE_ALIASES[decodedPath] || decodedPath);
 
   if (normalizedPath === "/supabase-config.js") {
     const body = buildSupabaseConfigScript(supabaseConfig);
@@ -162,5 +166,6 @@ server.listen(PORT, HOST, () => {
     : `sin configurar (${envInfo.loaded ? "revisa SUPABASE_URL y SUPABASE_ANON_KEY en .env" : "copia .env.example a .env"})`;
   console.log(`\n🍕 Kokos Pizza corriendo en: http://${HOST}:${PORT}`);
   console.log(`⚙️  Panel Admin directo:      http://${HOST}:${PORT}/?admin=1 (requiere Supabase Auth)`);
+  console.log(`📊 Dashboard de ventas:     http://${HOST}:${PORT}/dashboard`);
   console.log(`🔐 Supabase (.env):          ${supabaseStatus}\n`);
 });
