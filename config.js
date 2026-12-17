@@ -14,7 +14,6 @@ window.KOKOS_DEFAULT_CONFIG = {
     "horario": "Lunes a Domingo · 1:00 PM – 10:30 PM",
     "tiempoLocal": "25-30 min",
     "tiempoEnvio": "35–45 min",
-    "pinAdmin": "3331",
     "etiquetaDescuento": "Zona Centro / Local (Con Descuento)",
     "etiquetaOriginal": "Precio Original (Sin Descuento)",
     "ubicacionLocal": {
@@ -239,7 +238,19 @@ window.KOKOS_DEFAULT_CONFIG = {
       "emoji": "🍗",
       "precioDescuento": 115,
       "precioOriginal": 125,
-      "disponible": true
+      "disponible": true,
+      "gruposOpciones": [
+        {
+          "id": "salsa",
+          "nombre": "Salsa",
+          "requerido": true,
+          "opciones": [
+            { "id": "bbq", "nombre": "BBQ", "precioDelta": 0 },
+            { "id": "bufalo", "nombre": "Búfalo", "precioDelta": 0 },
+            { "id": "mango-habanero", "nombre": "Mango Habanero", "precioDelta": 0 }
+          ]
+        }
+      ]
     },
     {
       "id": "boneless",
@@ -249,7 +260,19 @@ window.KOKOS_DEFAULT_CONFIG = {
       "emoji": "🍖",
       "precioDescuento": 110,
       "precioOriginal": 120,
-      "disponible": true
+      "disponible": true,
+      "gruposOpciones": [
+        {
+          "id": "salsa",
+          "nombre": "Salsa",
+          "requerido": true,
+          "opciones": [
+            { "id": "bbq", "nombre": "BBQ", "precioDelta": 0 },
+            { "id": "bufalo", "nombre": "Búfalo", "precioDelta": 0 },
+            { "id": "mango-habanero", "nombre": "Mango Habanero", "precioDelta": 0 }
+          ]
+        }
+      ]
     },
     {
       "id": "pan-ajo",
@@ -279,7 +302,20 @@ window.KOKOS_DEFAULT_CONFIG = {
       "emoji": "🥤",
       "precioDescuento": 45,
       "precioOriginal": 48,
-      "disponible": true
+      "disponible": true,
+      "gruposOpciones": [
+        {
+          "id": "sabor",
+          "nombre": "Sabor",
+          "requerido": true,
+          "opciones": [
+            { "id": "coca-cola", "nombre": "Coca-Cola", "precioDelta": 0 },
+            { "id": "sprite", "nombre": "Sprite", "precioDelta": 0 },
+            { "id": "fanta", "nombre": "Fanta", "precioDelta": 0 },
+            { "id": "manzanita", "nombre": "Manzanita", "precioDelta": 0 }
+          ]
+        }
+      ]
     },
     {
       "id": "refresco-600",
@@ -289,7 +325,20 @@ window.KOKOS_DEFAULT_CONFIG = {
       "emoji": "🧃",
       "precioDescuento": 25,
       "precioOriginal": 25,
-      "disponible": true
+      "disponible": true,
+      "gruposOpciones": [
+        {
+          "id": "sabor",
+          "nombre": "Sabor",
+          "requerido": true,
+          "opciones": [
+            { "id": "coca-cola", "nombre": "Coca-Cola", "precioDelta": 0 },
+            { "id": "sprite", "nombre": "Sprite", "precioDelta": 0 },
+            { "id": "fanta", "nombre": "Fanta", "precioDelta": 0 },
+            { "id": "manzanita", "nombre": "Manzanita", "precioDelta": 0 }
+          ]
+        }
+      ]
     }
   ]
 };

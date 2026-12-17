@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Kokos Pizza · Haz tu pedido por WhatsApp</title>
   <meta name="description" content="Ordena tus pizzas favoritas de Kokos Pizza desde tu celular. Elige entrega local o a domicilio con ubicación en mapa y envía tu pedido por WhatsApp en segundos." />
   <meta name="theme-color" content="#18181B" />
@@ -136,7 +136,6 @@
 
         <div class="gate-footer-note">
           <span id="gate-store-hours">Lunes a Domingo · 1:00 PM – 10:30 PM</span>
-          <button type="button" class="link-subtle" data-open-admin>⚙️ Admin</button>
         </div>
       </div>
     </div>
@@ -168,7 +167,6 @@
     <!-- Aviso para dueño si el WhatsApp aún no se ha configurado -->
     <div id="whatsapp-setup-banner" class="setup-warning hidden">
       <span>⚠️ Falta configurar tu número de WhatsApp real.</span>
-      <button type="button" class="setup-warning-btn" data-open-admin>Configurar ahora</button>
     </div>
 
     <!-- Hero de la tienda -->
@@ -271,9 +269,9 @@
         </div>
         <div class="footer-actions">
           <button type="button" class="footer-btn" id="btn-share-store">📤 Compartir link</button>
-          <button type="button" class="footer-btn" data-open-admin>⚙️ Panel Admin</button>
         </div>
       </div>
+      <p class="container footer-platform" data-ai-platform></p>
     </footer>
 
     <!-- Barra flotante de carrito -->
@@ -503,6 +501,10 @@
         <!-- Desglose total -->
         <div class="co-totals-card" id="co-totals-card"></div>
 
+        <label class="admin-check-label order-data-consent">
+          <input type="checkbox" id="co-data-consent" />
+          <span>Leí y acepto el <a href="aviso-privacidad.html" target="_blank" rel="noopener noreferrer">aviso de privacidad</a> y autorizo usar mis datos para gestionar este pedido y conservar su historial de compras.</span>
+        </label>
         <div id="co-error-msg" class="form-error hidden"></div>
       </div>
 
@@ -512,6 +514,7 @@
           <div class="success-icon">✅</div>
           <h3>¡Pedido listo para WhatsApp!</h3>
           <p>Se abrió WhatsApp con el resumen completo de tu orden y tu ubicación. Solo presiona <strong>Enviar</strong> en el chat para confirmar con Kokos Pizza.</p>
+          <p id="order-save-status" class="help-text" role="status"></p>
 
           <div class="ticket-preview-wrap">
             <label class="field-label">Resumen enviado:</label>
@@ -519,7 +522,7 @@
           </div>
 
           <div class="success-actions">
-            <a id="btn-reopen-whatsapp" href="#" target="_blank" rel="noopener" class="btn-whatsapp btn-full">
+            <a id="btn-reopen-whatsapp" href="#" target="_blank" rel="noopener noreferrer" class="btn-whatsapp btn-full">
               Abrir WhatsApp de nuevo
             </a>
             <button type="button" id="btn-copy-ticket" class="btn-secondary btn-full">
@@ -558,22 +561,22 @@
         <button type="button" class="icon-close-btn" data-close-modal="admin-modal" aria-label="Cerrar">✕</button>
       </div>
 
-      <!-- Pantalla de PIN -->
+      <!-- Inicio de sesión Supabase Auth -->
       <div id="admin-lock-screen" class="sheet-body">
         <div class="pin-card">
           <div class="pin-emoji">🔐</div>
           <h4>Acceso para el dueño</h4>
-          <p>Ingresa tu PIN de administrador para modificar precios, menú y zonas. (PIN inicial: <code>1234</code>)</p>
+          <p>Inicia sesión con la cuenta autorizada para administrar menú, pedidos y clientes.</p>
           <input
-            type="password"
-            id="admin-pin-input"
-            class="text-input pin-input"
-            inputmode="numeric"
-            maxlength="8"
-            placeholder="••••"
+            type="email"
+            id="admin-email"
+            class="text-input"
+            autocomplete="username"
+            placeholder="Correo electrónico"
           />
-          <div id="admin-pin-error" class="form-error hidden">PIN incorrecto. Intenta de nuevo.</div>
-          <button type="button" id="btn-admin-unlock" class="btn-primary btn-full">Entrar al Panel</button>
+          <input type="password" id="admin-password" class="text-input" autocomplete="current-password" placeholder="Contraseña" />
+          <div id="admin-pin-error" class="form-error hidden" role="alert"></div>
+          <button type="button" id="btn-admin-unlock" class="btn-primary btn-full">Iniciar sesión</button>
         </div>
       </div>
 
@@ -584,6 +587,7 @@
           <button type="button" class="admin-tab" data-admin-tab="tamanos">📏 Precios Pizza</button>
           <button type="button" class="admin-tab" data-admin-tab="zonas">📍 Zonas</button>
           <button type="button" class="admin-tab" data-admin-tab="menu">🍕 Menú</button>
+          <button type="button" class="admin-tab" data-admin-tab="pedidos">🧾 Pedidos</button>
           <button type="button" class="admin-tab" data-admin-tab="publicar">🚀 Publicar</button>
         </div>
 
@@ -625,10 +629,6 @@
               <div class="form-row">
                 <label class="field-label">Tiempo envío</label>
                 <input type="text" id="adm-tiempo-envio" class="text-input" />
-              </div>
-              <div class="form-row">
-                <label class="field-label">PIN Admin</label>
-                <input type="text" id="adm-pin" class="text-input" />
               </div>
             </div>
 
@@ -702,19 +702,25 @@
             <div id="adm-sides-list" class="adm-cards-list"></div>
           </div>
 
+          <div id="admin-tab-pedidos" class="admin-pane hidden">
+            <p class="help-text">Consulta los pedidos guardados y el historial de clientes. La información solo está disponible con esta sesión administrativa.</p>
+            <div class="form-row">
+              <label class="field-label" for="adm-order-search">Buscar por folio, cliente o teléfono</label>
+              <input type="search" id="adm-order-search" class="text-input" placeholder="Ej. KP-1234 o 773..." />
+            </div>
+            <a class="btn-secondary btn-full mt-sm" href="dashboard.html" target="_blank" rel="noopener">📊 Abrir dashboard de ventas</a>
+            <div id="adm-orders-list" class="adm-cards-list"></div>
+          </div>
+
           <!-- TAB 5: PUBLICAR Y COMPARTIR -->
           <div id="admin-tab-publicar" class="admin-pane hidden">
             <div class="publish-card">
-              <h4>1. Guardar cambios para todos tus clientes</h4>
-              <p>Los cambios que haces aquí se ven al instante en tu celular. Para que <strong>todos los clientes</strong> que abran tu link vean tus nuevos precios, zonas o WhatsApp, descarga el archivo <code>config.js</code> y reemplázalo en tu sitio (Netlify, Vercel o GitHub Pages).</p>
-              <div class="publish-actions">
-                <button type="button" id="adm-download-config" class="btn-primary btn-full">⬇️ Descargar config.js actualizado</button>
-                <button type="button" id="adm-copy-config" class="btn-secondary btn-full">📋 Copiar código de config.js</button>
-              </div>
+              <h4>Guardar cambios para todos</h4>
+              <p>Al guardar, el menú y la configuración se actualizan en Supabase y aparecen en este mismo enlace; no necesitas editar ni volver a publicar <code>config.js</code>.</p>
             </div>
 
             <div class="publish-card mt-md">
-              <h4>2. Mandar link de Kokos Pizza por WhatsApp</h4>
+              <h4>Compartir link de Kokos Pizza</h4>
               <p>Copia o comparte este mensaje listo para tus clientes o estados de WhatsApp:</p>
               <textarea id="adm-share-preview" class="text-input textarea-input" rows="4" readonly></textarea>
               <div class="publish-actions mt-sm">
@@ -723,16 +729,12 @@
               </div>
             </div>
 
-            <div class="publish-card publish-danger mt-md">
-              <h4>Restaurar configuración de fábrica</h4>
-              <p>Borra los cambios guardados localmente en este navegador y vuelve a cargar <code>config.js</code>.</p>
-              <button type="button" id="adm-reset-config" class="btn-danger-outline btn-full">Restaurar valores de config.js</button>
-            </div>
           </div>
         </div>
 
         <div class="sheet-footer">
           <button type="button" id="adm-save-all" class="btn-primary btn-full">💾 Guardar cambios y aplicar ahora</button>
+          <button type="button" id="adm-sign-out" class="btn-ghost btn-full">Cerrar sesión</button>
         </div>
       </div>
     </div>
@@ -748,6 +750,9 @@
     crossorigin=""
   ></script>
   <script src="config.js"></script>
+  <script src="platform.js"></script>
+  <script src="supabase-config.js"></script>
+  <script src="supabase-client.js"></script>
   <script src="app.js"></script>
   <script src="admin.js"></script>
 </body>
