@@ -725,6 +725,11 @@ button, input, select, textarea {
   min-width: 0;
 }
 
+/* <picture> es inline por defecto y su <img> dejaría un hueco de línea base: como flex, mide igual que el <img> solo */
+picture {
+  display: flex;
+}
+
 .top-logo {
   width: 38px;
   height: 38px;

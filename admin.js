@@ -130,14 +130,22 @@
     };
   }
 
-  function initOrUpdateAdminMap() {
+  async function initOrUpdateAdminMap() {
     const el = document.getElementById("admin-store-map");
     if (!el) return;
     if (typeof window.L === "undefined") {
-      el.innerHTML =
-        '<div style="padding:16px;font-size:0.8rem;color:#52525b;">Mapa no disponible sin internet. Puedes escribir latitud y longitud manualmente abajo.</div>';
-      return;
+      try {
+        await window.KokosApp.loadLeaflet();
+      } catch (error) {
+        console.warn("Leaflet no disponible; el mapa del local queda en modo manual.", error);
+        if (!adminMap) {
+          el.innerHTML =
+            '<div style="padding:16px;font-size:0.8rem;color:#52525b;">Mapa no disponible sin internet. Puedes escribir latitud y longitud manualmente abajo.</div>';
+        }
+        return;
+      }
     }
+    if (!adminMap) el.innerHTML = ""; // quita el aviso de fallback de un intento anterior
 
     const lat = parseFloat(document.getElementById("adm-lat").value) || 19.432608;
     const lng = parseFloat(document.getElementById("adm-lng").value) || -99.133209;
@@ -748,5 +756,10 @@
   }
 
   window.KokosAdmin = { open: openAdminModal };
-  document.addEventListener("DOMContentLoaded", bindAdminEvents);
+  // admin.js se inyecta dinámicamente: DOMContentLoaded puede haber ocurrido ya
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", bindAdminEvents);
+  } else {
+    bindAdminEvents();
+  }
 })();

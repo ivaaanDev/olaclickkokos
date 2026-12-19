@@ -11,22 +11,20 @@
   <meta property="og:type" content="website" />
   <meta property="og:title" content="🍕 Kokos Pizza · Pide en línea por WhatsApp" />
   <meta property="og:description" content="Pizzas de 8, 12, 16 y 24 rebanadas recién salidas del horno. Precio especial en local y Zona Centro. ¡Haz tu pedido desde tu celular!" />
-  <meta property="og:image" content="assets/hero-pizza.jpg" />
+  <meta property="og:image" content="assets/og-kokos.jpg" />
+  <meta property="og:image:type" content="image/jpeg" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
 
-  <link rel="icon" type="image/jpeg" href="assets/kokos-logo.jpg" />
+  <link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png" />
+  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png" />
 
   <!-- Google Fonts -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
 
-  <!-- Leaflet para mapa interactivo de ubicación y radio Zona Centro -->
-  <link
-    rel="stylesheet"
-    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
-    integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
-    crossorigin=""
-  />
+  <!-- Leaflet (mapa) y admin.js se cargan bajo demanda desde app.js -->
 
   <link rel="stylesheet" href="styles.css" />
 </head>
@@ -37,11 +35,17 @@
   <div id="destination-gate" class="gate-overlay" role="dialog" aria-modal="true" aria-labelledby="gate-title">
     <div class="gate-shell">
       <div class="gate-hero">
-        <img src="assets/hero-pizza.jpg" alt="Kokos Pizza" class="gate-hero-bg" />
+        <picture>
+          <source type="image/webp" srcset="assets/hero-640.webp 640w, assets/hero-1080.webp 1080w" sizes="(min-width: 540px) 540px, 100vw" />
+          <img src="assets/hero-1080.jpg" srcset="assets/hero-640.jpg 640w, assets/hero-1080.jpg 1080w" sizes="(min-width: 540px) 540px, 100vw" alt="Kokos Pizza" class="gate-hero-bg" width="1080" height="608" fetchpriority="high" />
+        </picture>
         <div class="gate-hero-overlay"></div>
         <button id="gate-close-btn" class="gate-close-btn hidden" type="button" aria-label="Cerrar selector">✕</button>
         <div class="gate-brand">
-          <img src="assets/kokos-logo.jpg" alt="Logo Kokos Pizza" class="gate-logo" />
+          <picture>
+            <source type="image/webp" srcset="assets/logo-80.webp 80w, assets/logo-128.webp 128w" sizes="64px" />
+            <img src="assets/logo-128.jpg" srcset="assets/logo-80.jpg 80w, assets/logo-128.jpg 128w" sizes="64px" alt="Logo Kokos Pizza" class="gate-logo" width="128" height="128" />
+          </picture>
           <div>
             <span class="gate-brand-pill">🔥 Pedidos por WhatsApp</span>
             <h1 id="gate-brand-name" class="gate-brand-title">Kokos Pizza</h1>
@@ -149,7 +153,10 @@
     <header class="top-bar">
       <div class="top-bar-inner">
         <div class="top-brand-mini">
-          <img src="assets/kokos-logo.jpg" alt="Kokos Pizza" class="top-logo" />
+          <picture>
+            <source type="image/webp" srcset="assets/logo-80.webp 80w, assets/logo-128.webp 128w" sizes="38px" />
+            <img src="assets/logo-128.jpg" srcset="assets/logo-80.jpg 80w, assets/logo-128.jpg 128w" sizes="38px" alt="Kokos Pizza" class="top-logo" width="128" height="128" loading="lazy" />
+          </picture>
           <div class="top-dest-info">
             <div class="top-dest-row">
               <span id="header-mode-label" class="top-dest-title">Kokos Pizza</span>
@@ -171,7 +178,10 @@
 
     <!-- Hero de la tienda -->
     <section class="store-hero">
-      <img src="assets/hero-pizza.jpg" alt="Kokos Pizza recién horneada" class="store-hero-img" />
+      <picture>
+          <source type="image/webp" srcset="assets/hero-640.webp 640w, assets/hero-1080.webp 1080w" sizes="(min-width: 620px) 620px, 100vw" />
+          <img src="assets/hero-1080.jpg" srcset="assets/hero-640.jpg 640w, assets/hero-1080.jpg 1080w" sizes="(min-width: 620px) 620px, 100vw" alt="Kokos Pizza recién horneada" class="store-hero-img" width="1080" height="608" loading="lazy" />
+        </picture>
       <div class="store-hero-grad"></div>
       <div class="store-hero-content">
         <div class="hero-badges">
@@ -744,16 +754,10 @@
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
   <!-- Scripts -->
-  <script
-    src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
-    integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
-    crossorigin=""
-  ></script>
   <script src="config.js"></script>
   <script src="platform.js"></script>
   <script src="supabase-config.js"></script>
   <script src="supabase-client.js"></script>
   <script src="app.js"></script>
-  <script src="admin.js"></script>
 </body>
 </html>

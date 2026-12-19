@@ -4,7 +4,7 @@ Aplicación web estática para consultar el menú, armar pedidos con precios por
 
 ## Desarrollo local
 
-Requiere Node.js 18+, sin dependencias de npm:
+Requiere Node.js 18+. La app **no tiene dependencias de npm en tiempo de ejecución** (`npm install` solo hace falta para regenerar imágenes, ver más abajo):
 
 ```sh
 cp .env.example .env
@@ -14,8 +14,16 @@ npm start
 
 Abre `http://127.0.0.1:3000`. El GPS del navegador requiere HTTPS o `localhost` / `127.0.0.1`.
 
-- `server.js` lee `.env` automáticamente, sirve `/supabase-config.js` en memoria (sin escribir llaves en archivos versionados) y solo permite acceso a archivos públicos explícitos (bloquea `.env`, `.git/`, `supabase/`, `scripts/` y `server.js`).
+- `server.js` lee `.env` automáticamente, sirve `/supabase-config.js` en memoria (sin escribir llaves en archivos versionados) y solo permite acceso a archivos públicos explícitos (bloquea `.env`, `.git/`, `supabase/`, `scripts/`, `assets-src/` y `server.js`).
 - Si detecta accidentalmente una clave `service_role` o `sb_secret_*` en `SUPABASE_ANON_KEY`, el servidor y el script de build se detienen para evitar exponerla al navegador.
+
+## Rendimiento de la primera carga
+
+- **Imágenes**: los originales viven en `assets-src/` (no se sirven). `npm install && npm run images` ejecuta `scripts/optimize-images.js` (usa `sharp`, solo devDependency) y genera en `assets/` las variantes WebP + JPG de respaldo (hero 640/1080 px, logo 80/128 px), `favicon-32.png`, `apple-touch-icon.png` y `og-kokos.jpg` (1200×630). **Las imágenes optimizadas se versionan en Git; el build del hosting NO ejecuta `npm run images`.** El HTML las usa con `<picture>`, `width`/`height` y `srcset`.
+- **`admin.js`** ya no se carga para los clientes: `app.js` lo inyecta solo cuando la URL trae `?admin=1`.
+- **Leaflet** (CSS + JS desde unpkg, con `integrity`) se carga bajo demanda desde `app.js` (`loadLeaflet()`, expuesto en `window.KokosApp` y reutilizado por el panel Admin) la primera vez que se necesita un mapa. Si unpkg falla, se avisa con un mensaje y el cliente elige su zona por lista; el pedido se completa igual.
+- Pendiente de rendimiento: las fuentes de Google (Outfit y Plus Jakarta Sans) siguen cargándose desde `fonts.googleapis.com`; conviene alojarlas en el propio sitio (self-host).
+- Pendiente antes de producción: `og:image` usa una ruta relativa (`assets/og-kokos.jpg`); las vistas previas de WhatsApp suelen requerir URL absoluta con el dominio final.
 
 ## Configurar Supabase
 
