@@ -1,12 +1,41 @@
 import { serve } from "https://deno.land/std@0.224.0/http/server.ts";
 
 const supabaseUrl = Deno.env.get("SUPABASE_URL") || "";
-const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
 const allowedOrigins = (Deno.env.get("ALLOWED_ORIGINS") || "")
   .split(",")
   .map((origin) => origin.trim().replace(/\/+$/, ""))
   .filter(Boolean);
 const ALLOWED_PAYMENT_METHODS = new Set(["Efectivo", "Transferencia", "Tarjeta"]);
+
+// Llave de servicio: SUPABASE_SECRET_KEYS (JSON con llaves por nombre; se usa "default")
+// y, si falta o no se puede leer, SUPABASE_SERVICE_ROLE_KEY (legacy).
+function resolveServiceKey(getEnv = (name) => Deno.env.get(name)) {
+  const raw = getEnv("SUPABASE_SECRET_KEYS");
+  if (raw) {
+    try {
+      const key = JSON.parse(raw)?.default;
+      if (typeof key === "string" && key.trim()) return key.trim();
+    } catch {
+      // JSON inválido: se usa el respaldo legacy.
+    }
+  }
+  return (getEnv("SUPABASE_SERVICE_ROLE_KEY") || "").trim();
+}
+const serviceKey = resolveServiceKey();
+
+// La llave va siempre en apikey. Authorization: Bearer solo si es JWT legacy (eyJ...);
+// las llaves sb_secret_ no son JWT y se rechazan ahí.
+function serviceHeaders(extra = {}) {
+  const headers = { apikey: serviceKey, ...extra };
+  if (serviceKey.startsWith("eyJ")) headers.Authorization = `Bearer ${serviceKey}`;
+  return headers;
+}
+
+// Diagnóstico solo en logs del servidor: status y cuerpo recortado. Nada de esto llega al cliente.
+async function logUpstreamError(label, response) {
+  const text = await response.text().catch(() => "");
+  console.error(`order-submit ${label} failed:`, response.status, text.slice(0, 500));
+}
 
 const baseCorsHeaders = {
   "Access-Control-Allow-Headers": "authorization, apikey, content-type",
@@ -131,7 +160,7 @@ serve(async (request) => {
   if (request.method !== "POST") return jsonResponse({ error: "Método no permitido." }, 405, cors.headers);
 
   try {
-    if (!supabaseUrl || !serviceRoleKey) {
+    if (!supabaseUrl || !serviceKey) {
       throw new ApiError("La función de pedidos no tiene configuración de Supabase.", 503);
     }
     const rawBody = await request.text();
@@ -148,9 +177,12 @@ serve(async (request) => {
     if (!Array.isArray(body.items) || !body.items.length || body.items.length > 50) throw new ApiError("Detalle de pedido inválido.");
 
     const configResponse = await fetch(`${supabaseUrl}/rest/v1/app_config?id=eq.main&select=config&limit=1`, {
-      headers: { apikey: serviceRoleKey, Authorization: `Bearer ${serviceRoleKey}` },
+      headers: serviceHeaders(),
     });
-    if (!configResponse.ok) throw new ApiError("No se pudo verificar el menú.", 502);
+    if (!configResponse.ok) {
+      await logUpstreamError("app_config", configResponse);
+      throw new ApiError("No se pudo verificar el menú.", 502);
+    }
     const [record] = await configResponse.json();
     if (!record?.config?.negocio) throw new ApiError("El menú compartido aún no está configurado.", 503);
     const config = record.config;
@@ -182,12 +214,10 @@ serve(async (request) => {
     const deliveryFee = body.orderMode === "envio" ? Number(zone?.costoEnvio) || 0 : 0;
     if (subtotal > 100000 || deliveryFee > 10000) throw new ApiError("El total excede el límite permitido.");
 
-    const adminHeaders = {
-      apikey: serviceRoleKey,
-      Authorization: `Bearer ${serviceRoleKey}`,
+    const adminHeaders = serviceHeaders({
       "Content-Type": "application/json",
       Prefer: "return=representation",
-    };
+    });
     const folio = safeText(body.folio, 20);
     if (!/^KP-[0-9A-F]{12}$/.test(folio)) throw new ApiError("Folio inválido.");
     const paymentMethod = safeText(body.paymentMethod, 40);
@@ -226,7 +256,10 @@ serve(async (request) => {
         })),
       }),
     });
-    if (!rpcResponse.ok) throw new ApiError("No se pudo guardar el pedido.", 502);
+    if (!rpcResponse.ok) {
+      await logUpstreamError("submit_customer_order", rpcResponse);
+      throw new ApiError("No se pudo guardar el pedido.", 502);
+    }
     return jsonResponse(await rpcResponse.json(), 200, cors.headers);
   } catch (error) {
     const status = error instanceof ApiError ? error.status : error instanceof SyntaxError ? 400 : 500;

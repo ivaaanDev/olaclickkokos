@@ -41,16 +41,28 @@ Abre `http://127.0.0.1:3000`. El GPS del navegador requiere HTTPS o `localhost` 
 
    > **Nota de seguridad**: `SUPABASE_ANON_KEY` es pública por diseño para navegadores y está limitada por Row Level Security (RLS). **Nunca** pongas `SUPABASE_SERVICE_ROLE_KEY` ni llaves `sb_secret_*` en `.env` del frontend ni en variables públicas de build.
 
-5. Instala Supabase CLI, inicia sesión, configura los orígenes permitidos para CORS y despliega la Edge Function:
+5. Despliega la Edge Function `order-submit` (acepta pedidos de clientes sin sesión). Elige una de estas dos formas:
+
+   **a) Con la CLI** (no requiere instalar nada global):
 
    ```sh
-   supabase login
-   supabase link --project-ref TU_PROJECT_REF
-   supabase secrets set ALLOWED_ORIGINS=https://tu-dominio.com,http://127.0.0.1:3000,http://localhost:3000
-   supabase functions deploy order-submit --no-verify-jwt
+   npx supabase login
+   npx supabase link --project-ref TU_PROJECT_REF
+   npx supabase secrets set ALLOWED_ORIGINS=https://tu-dominio.com,http://127.0.0.1:3000,http://localhost:3000
+   npx supabase functions deploy order-submit --no-verify-jwt
    ```
 
-   La función acepta pedidos de clientes sin sesión, valida el origen contra `ALLOWED_ORIGINS` (cuando está configurado), recalcula importes a partir del menú publicado y guarda el cliente, pedido y sus líneas en una transacción. `SUPABASE_URL` y `SUPABASE_SERVICE_ROLE_KEY` se leen del entorno seguro de Edge Functions; no se exponen al navegador.
+   **b) Desde el editor del dashboard de Supabase**: *Edge Functions → Deploy a new function → Via Editor*.
+   - Nombre exacto: `order-submit`.
+   - Archivo: `index.ts`; pega el contenido completo de `supabase/functions/order-submit/index.ts`.
+   - Apaga **Verify JWT** (los clientes no tienen sesión).
+   - Define `ALLOWED_ORIGINS` en *Edge Functions → Secrets* (lista separada por comas, como arriba) y pulsa **Deploy**.
+
+   **Llaves de Supabase**: la función obtiene la llave de servicio de `SUPABASE_SECRET_KEYS` (JSON con llaves por nombre; usa la llave `default`), que Supabase inyecta automáticamente en proyectos con las llaves nuevas (`sb_publishable_` / `sb_secret_`). Si no existe o no se puede leer, usa `SUPABASE_SERVICE_ROLE_KEY` como respaldo para proyectos con llaves legacy. No necesitas crear secretos para ellas; `SUPABASE_URL` también viene del entorno. Con `sb_secret_` la llave se envía solo en el header `apikey` (no son JWT); con una llave legacy (`eyJ...`) se envía además como `Authorization: Bearer`. Ninguna llave se expone al navegador.
+
+   Si el pedido responde 502, revisa *Edge Functions → order-submit → Logs*: la función registra el status y el cuerpo (recortado a 500 caracteres) de la respuesta fallida de Supabase; al cliente solo le llega un mensaje genérico.
+
+   La función valida el origen contra `ALLOWED_ORIGINS` (cuando está configurado), recalcula importes a partir del menú publicado y guarda el cliente, pedido y sus líneas en una transacción.
 
 6. Abre `/?admin=1` en tu despliegue HTTPS e inicia sesión con la cuenta administradora invitada. En **Publicar**, guarda el menú inicial. Desde entonces, las ediciones del dashboard se comparten desde el mismo link sin reemplazar `config.js`.
 
