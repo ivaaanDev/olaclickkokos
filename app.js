@@ -53,6 +53,71 @@
   };
 
   // =========================================================================
+  // CARGA BAJO DEMANDA (Leaflet y admin.js)
+  // =========================================================================
+  const LEAFLET_CSS = {
+    href: "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css",
+    integrity: "sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+  };
+  const LEAFLET_JS = {
+    src: "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js",
+    integrity: "sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+  };
+
+  function loadAsset(el, label) {
+    return new Promise((resolve, reject) => {
+      el.addEventListener("load", () => resolve(), { once: true });
+      el.addEventListener(
+        "error",
+        () => {
+          el.remove(); // permite reintentar más tarde con un elemento limpio
+          reject(new Error(`No se pudo cargar ${label}`));
+        },
+        { once: true }
+      );
+      document.head.appendChild(el);
+    });
+  }
+
+  function loadScript(src, { integrity, crossOrigin } = {}) {
+    const el = document.createElement("script");
+    el.src = src;
+    if (integrity) el.integrity = integrity;
+    if (crossOrigin !== undefined) el.crossOrigin = crossOrigin;
+    return loadAsset(el, src);
+  }
+
+  function loadStyle(href, { integrity, crossOrigin } = {}) {
+    const el = document.createElement("link");
+    el.rel = "stylesheet";
+    el.href = href;
+    if (integrity) el.integrity = integrity;
+    if (crossOrigin !== undefined) el.crossOrigin = crossOrigin;
+    return loadAsset(el, href);
+  }
+
+  let leafletPromise = null;
+  /** Carga CSS + JS de Leaflet una sola vez; si falla, un nuevo intento vuelve a probar. */
+  function loadLeaflet() {
+    if (typeof window.L !== "undefined") return Promise.resolve(window.L);
+    if (!leafletPromise) {
+      leafletPromise = Promise.all([
+        loadStyle(LEAFLET_CSS.href, { integrity: LEAFLET_CSS.integrity, crossOrigin: "" }),
+        loadScript(LEAFLET_JS.src, { integrity: LEAFLET_JS.integrity, crossOrigin: "" })
+      ])
+        .then(() => {
+          if (typeof window.L === "undefined") throw new Error("Leaflet no se inicializó");
+          return window.L;
+        })
+        .catch((error) => {
+          leafletPromise = null;
+          throw error;
+        });
+    }
+    return leafletPromise;
+  }
+
+  // =========================================================================
   // UTILIDADES
   // =========================================================================
   function deepClone(obj) {
@@ -387,14 +452,29 @@
       .join("");
   }
 
-  function initOrUpdateDeliveryMap() {
+  let mapWarningShown = false;
+
+  async function initOrUpdateDeliveryMap() {
     const mapEl = document.getElementById("delivery-map");
     if (!mapEl) return;
 
     if (typeof window.L === "undefined") {
-      mapEl.innerHTML =
-        '<div style="padding:18px;font-size:0.82rem;color:#52525b;text-align:center;">El mapa interactivo requiere conexión a internet. Puedes usar el botón de GPS o elegir tu zona manualmente abajo.</div>';
-      return;
+      try {
+        await loadLeaflet();
+      } catch (error) {
+        console.warn("Leaflet no disponible; se usará la lista de zonas.", error);
+        if (state.orderMode === "envio" && !state.deliveryMap) {
+          mapEl.innerHTML =
+            '<div style="padding:18px;font-size:0.82rem;color:#52525b;text-align:center;">El mapa interactivo requiere conexión a internet. Puedes usar el botón de GPS o elegir tu zona manualmente abajo.</div>';
+          if (!mapWarningShown) {
+            mapWarningShown = true;
+            showToast("No se pudo cargar el mapa. Elige tu zona en la lista.");
+          }
+        }
+        return;
+      }
+      // Durante la espera el cliente pudo cambiar de modo o ya existe el mapa (llamadas concurrentes)
+      if (state.orderMode !== "envio" || state.deliveryMap) return;
     }
 
     const storeLat = Number(state.config.negocio.ubicacionLocal.lat) || 19.432608;
@@ -402,6 +482,7 @@
     const radiusMeters = (Number(state.config.negocio.radioZonaCentroKm) || 2.5) * 1000;
 
     if (!state.deliveryMap) {
+      mapEl.innerHTML = ""; // quita el aviso de fallback de un intento anterior
       state.deliveryMap = L.map("delivery-map", {
         zoomControl: true,
         attributionControl: false
@@ -1722,7 +1803,8 @@
     copyTextToClipboard,
     closeModal,
     openDestinationGate,
-    closeDestinationGate
+    closeDestinationGate,
+    loadLeaflet
   };
 
   async function init() {
@@ -1745,9 +1827,13 @@
       state.destinationConfirmed = true;
       closeDestinationGate();
       refreshPricingAndCartUI();
-      setTimeout(() => {
-        if (window.KokosAdmin) window.KokosAdmin.open();
-      }, 120);
+      // admin.js solo se descarga aquí (depende de window.KokosApp y window.KokosSupabase, ya definidos)
+      loadScript("admin.js")
+        .then(() => window.KokosAdmin.open())
+        .catch((error) => {
+          console.error("No se pudo cargar el panel de administración.", error);
+          showToast("No se pudo cargar el panel de administración. Recarga la página.");
+        });
     } else {
       // SIEMPRE preguntar primero para dónde va el pedido
       openDestinationGate(false);
